@@ -1,0 +1,4 @@
+max_width = 300
+fn_params_layout = "Compressed"
+trailing_comma = "Never"
+overflow_delimited_expr = true

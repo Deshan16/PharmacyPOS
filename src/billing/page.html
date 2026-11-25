@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Billing</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+</head>
+<body>
+    <div class="top_bar">
+        <div class="nav_drawer">
+            <button id="menu_btn" aria-label="Open menu">≡</button>
+        </div>
+        <div class="title">
+            <span>Billing</span>
+        </div>
+    </div>
+    
+    <div class="billing_table">
+        <table id="billing_table">
+            <thead>
+                <tr>
+                    <th>Product ID</th>
+                    <th>Product Type</th>
+                    <th>Name</th>
+                    <th>Unit Price</th>
+                    <th>Quantity</th>
+                    <th>Total</th>
+                    <th data-admin-only ></th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+                <tr class="add_row">
+                    <td colspan="7"><span class="plus">+</span> Add item</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>    
+    
+    <div class="total_bar">
+        <button class="btn btn_danger" id="cancel_order" disabled>Cancel order</button>
+        <span class="total_label">Total</span>
+        <span class="total_amount" id="grand_total">0.00</span>
+        <button class="btn btn_primary" id="checkout" disabled>Checkout</button>
+    </div>
+    
+    <div class="search_window" hidden>
+        <div class="search">
+            <input type="text" id="search_text" placeholder="Type here to search">
+            <button class="clear" id="clear" hidden>Clear</button>
+        </div>
+        
+        <div class="legend">
+            <span class="legend_item critical">Low in stock + In Expiry Period</span>
+            <span class="legend_item expiring">Expiring soon</span>
+            <span class="legend_item low-stock">Low stock</span>
+        </div>
+        
+        <div class="search_table_box" hidden>
+            <table class="search_table">
+                <thead>
+                    <tr>
+                        <th>Product ID</th>
+                        <th>Product Type</th>
+                        <th>Name</th>
+                        <th>Generic Name</th>
+                        <th>Company</th>
+                        <th>Form</th>
+                        <th>Strength</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        
+        <div class="search_batch_results" hidden>
+            <table id="batch_table">
+                <thead>
+                    <tr>
+                        <th>Batch ID</th>
+                        <th>Batch Number</th>
+                        <th>Unit Sell Price</th>
+                        <th>Expiry Date</th>
+                        <th>Remaining Days</th>
+                        <th>Current Stock</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div class="checkout_window" hidden>
+        <div class="checkout_header">
+            <span>Checkout</span>
+            <button class="checkout_close" id="checkout_close" aria-label="Close checkout">✕</button>
+        </div>
+        
+        <div class="checkout_body">
+            <div class="summary_row">
+                <span>Items</span>
+                <span id="checkout_items">0</span>
+            </div>
+            
+            <label class="field">
+                <span>Payment method</span>
+                <select id="payment_method">
+                    <option value="cash">Cash</option>
+                    <option value="card">Card</option>
+                </select>
+            </label>
+            
+            <label class="field">
+                <span>Amount paid</span>
+                <input type="text" id="amount_paid" min="0" step="0.01" placeholder="0.00">
+            </label>
+            
+            <label class="check_row">
+                <input type="checkbox" id="discount_toggle">
+                <span>Add discount</span>
+            </label>
+            
+            <div class="discount_row" id="discount_row" hidden>
+                <select id="discount_type" aria-label="Discount type">
+                    <option value="amount">Rs.</option>
+                    <option value="percent">%</option>
+                </select>
+                <input type="text" id="discount_value" placeholder="0.00" inputmode="decimal" aria-label="Discount value">
+            </div>
+            
+            <div class="summary_row" id="discount_summary_row" hidden>
+                <span>Discount</span>
+                <span id="checkout_discount">0.00</span>
+            </div>
+            
+            <div class="summary_row summary_total">
+                <span>Total</span>
+                <span id="checkout_total">0.00</span>
+            </div>
+            
+            <div class="summary_row change_row">
+                <span>Change</span>
+                <span id="change_amount">0.00</span>
+            </div>
+            
+            <label class="check_row">
+                <input type="checkbox" id="print_receipt" checked>
+                <span>Print receipt</span>
+            </label>
+        </div>
+        
+        <div class="checkout_footer">
+            <button class="btn btn_danger" id="cancel_checkout">Cancel checkout</button>
+            <button class="btn btn_primary" id="next_customer" disabled>Next customer</button>
+        </div>
+    </div>
+    
+    <div class="overlay"></div>
+    
+    <div class="row_menu" id="row_menu" hidden>
+        <button type="button" class="row_menu_item" data-action="edit">Edit</button>
+        <button type="button" class="row_menu_item row_menu_danger" data-action="remove">Remove</button>
+    </div>
+    
+    <div class="confirm_box" id="cancel_confirm" role="alertdialog" aria-labelledby="confirm_title" hidden>
+        <div class="confirm_body">
+            <span class="confirm_title" id="confirm_title">Cancel this order?</span>
+            <span class="confirm_text">All items will be removed from the bill.</span>
+        </div>
+        
+        <div class="confirm_footer">
+            <button type="button" class="btn" id="confirm_no">Keep order</button>
+            <button type="button" class="btn btn_danger" id="confirm_yes">Cancel order</button>
+        </div>
+    </div>
+    
+    <div class="confirm_box" id="logout_confirm" role="alertdialog" aria-labelledby="logout_title" hidden>
+        <div class="confirm_body">
+            <span class="confirm_title" id="logout_title">Log out?</span>
+            <span class="confirm_text">You will need to sign in again to continue.</span>
+        </div>
+        
+        <div class="confirm_footer">
+            <button type="button" class="btn" id="logout_stay">Stay</button>
+            <button type="button" class="btn btn_danger" id="logout_confirm_yes">Logout</button>
+        </div>
+    </div>
+    
+    <nav class="drawer" id="drawer" aria-hidden="true">
+        <div class="drawer_header">
+            <span>Menu</span>
+            <button class="drawer_close" id="drawer_close" aria-label="Close menu">✕</button>
+        </div>
+        
+        <button class="drawer_item" data-label="add_stock" data-url="src/add_stock/page.html" data-title="Add Stock" data-admin-only>Add Stock</button>
+        <button class="drawer_item" data-label="expired" data-url="src/expired/page.html" data-title="Expired batches">Expired batches</button>
+        <button class="drawer_item" data-label="inventory" data-url="src/inventory/page.html" data-title="Inventory overview">Inventory overview</button>
+        <button class="drawer_item" data-label="reorder" data-url="src/reorder/page.html" data-title="Reorder list">Reorder list</button>
+        <button class="drawer_item" data-admin-only data-label="sales" data-url="src/sales/page.html" data-title="Sales summary">Sales summary</button>
+        
+        <button class="drawer_logout" id="logout_btn">Logout</button>
+    </nav>
+</body>
+</html>

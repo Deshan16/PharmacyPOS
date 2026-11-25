@@ -1,0 +1,107 @@
+/* =====================================================================
+   inventory/style.css: inventory page only. Link after ../main.css.
+   ===================================================================== */
+
+
+/* ---------- inventory table ---------- */
+.inventory_display {
+    flex: 1;
+    overflow: auto;
+    margin: 8px 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+}
+
+#invn_table input[type="text"] {
+    width: 72px;
+    padding: 4px 8px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    outline: none;
+    text-align: right;
+}
+#invn_table input[type="text"]:focus { border-color: var(--accent); }
+
+#invn_table,
+#batch_table { width: 100%; }
+
+#invn_table th { cursor: default; }
+#invn_table td { cursor: pointer; }
+
+td.danger {
+    color: var(--danger);
+}
+
+#invn_table tbody tr:hover { background: var(--surface-2); }
+
+/* ---------- batch window (frame comes from main.css) ---------- */
+.batch_window {
+    width: min(800px, 90vw);
+    max-height: 70vh;
+    overflow: auto;
+}
+
+.row_menu_btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+
+.row_menu_btn:hover { color: var(--text); background: var(--surface-2); }
+.row_menu_btn:focus-visible { outline: 1px solid var(--accent); }
+
+.row_menu {
+    position: fixed;          /* escapes the table's overflow clipping */
+    z-index: 50;              /* below overlay (100) and the windows (101) */
+    min-width: 150px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.row_menu_item {
+    padding: 8px 12px;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+.row_menu_item:hover,
+.row_menu_item:focus-visible { background: var(--surface-2); outline: none; }
+
+/* ---------- summary bar ---------- */
+.summary_bar {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-shrink: 0;               /* body is a flex column, don't let it get squashed */
+    margin: 0 20px 20px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: default;
+}
+.summary_item strong { color: var(--text); font-weight: 600; }
+.summary_total { margin-left: auto; font-size: 1.2rem; }          /* pushes the total to the right */
+.summary_total strong { color: var(--accent); font-size: 1.3rem; }
+
+#batch_menu { z-index: 102; }

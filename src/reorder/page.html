@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <link rel="stylesheet" href="../styles.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script type="module" src="script.ts"></script>
+    <title>reorder</title>
+</head>
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Reorder list</span></div>
+        <button id="refresh" aria-label="Refresh">↻</button>
+    </div>
+    
+    <div class="search">
+        <input type="text" id="search_text" placeholder="Type here to search">
+        <button class="clear" hidden>Clear</button>
+    </div>
+    
+    <div class="list_box">
+        <table id="reorder_table">
+            <thead>
+                <tr>
+                    <th>Product ID</th>
+                    <th>Type</th>
+                    <th>Name</th>
+                    <th>Generic name</th>
+                    <th>Company</th>
+                    <th>Stock</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+        <p class="empty" id="empty" hidden>Nothing to reorder right now.</p>
+    </div>
+</body>
+</html>

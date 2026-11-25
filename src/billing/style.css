@@ -1,0 +1,387 @@
+.billing_table,
+.search_table_box,
+.search_batch_results {
+    overflow: auto;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+.search_table_box,
+.search_batch_results { max-height: 30vh; }
+
+table { width: max-content; min-width: 100%; }
+th, td {
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+td.danger {
+    color: var(--critical-edge);
+    font-weight: bold;
+}
+
+/* clickable rows only in the search window */
+.search_table_box tbody tr,
+.search_batch_results tbody tr { cursor: pointer; }
+
+.search_table_box tbody tr:not(.critical, .expiring, .low-stock):hover td,
+.search_batch_results tbody tr:not(.critical, .expiring, .low-stock):hover td {
+    background: var(--surface-2);
+}
+
+/* ---------- billing table ---------- */
+.billing_table {
+    flex: 1;
+    margin: 20px;
+    border-radius: 10px;
+    background: var(--surface);
+}
+#billing_table tbody td { cursor: default; }
+
+.billing_table input[type="text"] {
+    width: 72px;
+    padding: 4px 8px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    outline: none;
+    text-align: right;
+}
+.billing_table input[type="text"]:focus { border-color: var(--accent); }
+
+.billing_table tfoot td {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    color: var(--muted);
+    text-align: center;
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.15s, background 0.15s;
+}
+.billing_table tfoot .plus {
+    margin-right: 6px;
+    font-size: 18px;
+    font-weight: 600;
+    vertical-align: -1px;
+}
+.billing_table tfoot tr.add_row:hover td { color: var(--accent); background: var(--surface); }
+
+/* ---------- overlay (billing fades it with .active) ---------- */
+.overlay {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s;
+}
+.overlay.active { opacity: 1; pointer-events: auto; }
+
+/* ---------- search window ---------- */
+.search_window {
+    width: min(900px, 92vw);
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+}
+.search input { background: var(--bg); }
+
+/* ---------- total bar ---------- */
+.total_bar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 16px;
+    padding: 14px 24px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+.total_label {
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.total_amount {
+    font-size: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;  /* digits don't jiggle as the value changes */
+}
+
+/* ---------- buttons ---------- */
+.btn {
+    padding: 10px 20px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn_primary { background: var(--accent); border-color: var(--accent); }
+.btn_primary:not(:disabled):hover { filter: brightness(1.1); }
+
+.btn_danger { margin-right: auto; color: var(--critical-edge); border-color: var(--critical-edge); background: none; }
+.btn_danger:not(:disabled):hover { background: var(--critical-fill); }
+
+/* small icon buttons: checkout ✕, drawer ✕, row ⋮ */
+.checkout_close,
+.drawer_close,
+.row_menu_btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+.checkout_close:hover,
+.drawer_close:hover,
+.row_menu_btn:hover { color: var(--text); background: var(--surface-2); }
+.row_menu_btn:focus-visible { outline: 1px solid var(--accent); }
+
+/* ---------- checkout window ---------- */
+.checkout_window {
+    width: min(360px, 92vw);
+    display: flex;
+    flex-direction: column;
+}
+
+.checkout_header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    font-size: 18px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+}
+
+.checkout_body {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.summary_row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.summary_total {
+    color: var(--text);
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.field select,
+.field input {
+    padding: 10px 14px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    outline: none;
+    font: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+    color-scheme: dark;         /* dark dropdown list and number spinners */
+}
+.field input { text-align: right; }
+.field select:focus,
+.field input:focus { border-color: var(--accent); }
+.field input:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.change_row {
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 600;
+}
+.change_row span:last-child { color: var(--accent); }
+
+.checkout_footer {
+    display: flex;
+    gap: 10px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--border);
+}
+.checkout_footer .btn { width: 100%; }
+
+/* ---------- row options menu ---------- */
+.row_menu {
+    position: fixed;          /* escapes the table's overflow clipping */
+    z-index: 50;              /* below overlay (100) and the windows (101) */
+    min-width: 150px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.row_menu_item {
+    padding: 8px 12px;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+.row_menu_item:hover,
+.row_menu_item:focus-visible { background: var(--surface-2); outline: none; }
+
+.row_menu_danger { color: var(--critical-edge); }
+.row_menu_danger:hover { background: var(--critical-fill); }
+
+/* ---------- confirm box ---------- */
+.confirm_box {
+    width: min(320px, 92vw);
+    display: flex;
+    flex-direction: column;
+}
+.confirm_body {
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.confirm_title { font-size: 16px; font-weight: 600; }
+.confirm_text { color: var(--muted); }
+
+.confirm_footer {
+    display: flex;
+    gap: 10px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--border);
+}
+.confirm_footer .btn { flex: 1; margin-right: 0; }  /* cancels .btn_danger's margin-right: auto */
+
+/* ---------- nav drawer ---------- */
+.drawer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(260px, 80vw);
+    z-index: 101;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 20px 0 60px rgba(0, 0, 0, 0.5);
+    transform: translateX(-100%);
+    visibility: hidden;        /* also hides the shadow while closed */
+    transition: transform 0.2s, visibility 0.2s;
+}
+.drawer.open { transform: translateX(0); visibility: visible; }
+
+.drawer_header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    font-size: 18px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+}
+
+.drawer_item {
+    padding: 12px 18px;
+    background: none;
+    border: none;
+    border-left: 3px solid transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.drawer_item:hover,
+.drawer_item:focus-visible {
+    background: var(--surface-2);
+    border-left-color: var(--accent);
+    outline: none;
+}
+
+.drawer_logout {
+    margin-top: auto;              /* drawer is a flex column: this pushes it to the bottom */
+    padding: 12px 18px;
+    background: none;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    color: var(--critical-edge);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.drawer_logout:hover,
+.drawer_logout:focus-visible {
+    background: var(--critical-fill);
+    border-left-color: var(--critical-edge);
+    outline: none;
+}
+
+/* ---------- checkbox rows + discount input ---------- */
+.check_row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+}
+.check_row input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    color-scheme: dark;
+    cursor: pointer;
+}
+
+.discount_row { display: flex; gap: 8px; }
+.discount_row select,
+.discount_row input {
+    padding: 10px 14px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    outline: none;
+    font: inherit;
+    color-scheme: dark;
+}
+.discount_row input { flex: 1; min-width: 0; text-align: right; }
+.discount_row select:focus,
+.discount_row input:focus { border-color: var(--accent); }

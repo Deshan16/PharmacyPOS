@@ -1,0 +1,206 @@
+/* =====================================================================
+   sales/style.css: sales summary window only. Link after ../styles.css.
+   ===================================================================== */
+
+/* ---------- range tabs + period picker ---------- */
+.tabs_bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+    padding: 12px 18px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.period_nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+}
+#period_label { min-width: 120px; text-align: center; }
+
+.icon_btn {
+    width: 28px;
+    height: 28px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.icon_btn:hover { color: var(--text); background: var(--surface-2); border-color: var(--accent); }
+.icon_btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---------- page layout ---------- */
+.sales_page {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px;
+}
+
+/* ---------- headline cards ---------- */
+.cards {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1.2fr 1.2fr;   /* total sales gets the most room */
+    gap: 16px;
+}
+@media (max-width: 820px) {
+    .cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+.card,
+.panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px;
+    min-width: 0;
+}
+.card_label {
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.card_value {
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;      /* wrap very large amounts instead of cutting them off */
+}
+
+/* ---------- panels ---------- */
+.panels {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 20px;
+}
+@media (max-width: 820px) {
+    .panels { grid-template-columns: 1fr; }
+}
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    min-width: 0;
+}
+.panel_title { font-size: 14px; font-weight: 600; }
+
+/* ---------- bar chart (the script sets --h on each .bar_fill) ---------- */
+.chart {
+    display: flex;
+    gap: 6px;
+    height: 220px;
+}
+.bar {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.bar_track {
+    flex: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    border-bottom: 1px solid var(--border);
+}
+.bar_fill {
+    width: 100%;
+    max-width: 44px;
+    height: var(--h, 0%);
+    min-height: 2px;
+    background: var(--accent);
+    border-radius: 6px 6px 0 0;
+    /* hover colour is instant; growing is eased and staggered by the script through --d */
+    transition: filter 0.15s, height 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0ms);
+}
+.bar:hover .bar_fill { filter: brightness(1.25); }
+.bar_label {
+    display: flex;
+    justify-content: center;      /* long labels overflow evenly on both sides */
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* ---------- payment split (the script sets --w on each .split_fill) ---------- */
+.split_row { display: flex; flex-direction: column; gap: 8px; }
+.split_head {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+}
+.split_head span:first-child { color: var(--muted); }
+.split_track {
+    height: 8px;
+    background: var(--surface-2);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.split_fill {
+    width: var(--w, 0%);
+    height: 100%;
+    background: var(--accent);
+    border-radius: 4px;
+    transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.split_fill.alt { background: var(--low-stock-edge); }   /* second series colour */
+
+/* ---------- top products table ---------- */
+.table_box {
+    max-height: 280px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+.table_box table { width: 100%; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.empty { padding: 28px; text-align: center; color: var(--muted); }
+
+/* ---------- motion ---------- */
+.sales_page { transition: opacity 0.15s; }
+.sales_page.loading { opacity: 0.6; }
+
+/* table rows slide in one after another (the script sets --d on each row) */
+#top_products tr { animation: row_in 0.35s ease-out var(--d, 0ms) both; }
+@keyframes row_in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bar_fill, .split_fill, .sales_page { transition: none; }
+    #top_products tr { animation: none; }
+}

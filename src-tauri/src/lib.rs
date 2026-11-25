@@ -1,0 +1,52 @@
+mod auth;
+mod billing;
+mod error;
+mod expired;
+mod inventory;
+mod new_stock;
+mod reorder;
+mod sales;
+mod session;
+mod utility;
+use sqlx::mysql::MySqlPoolOptions;
+use tauri::Manager;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            dotenvy::dotenv().ok();
+            let url = std::env::var("DATABASE_LINK")?;
+            let pool = tauri::async_runtime::block_on(MySqlPoolOptions::new().max_connections(5).connect(&url))?;
+            
+            match tauri::async_runtime::block_on(utility::deactivate_batches(&pool)) {
+                Ok(n) => println!("Deactivated {n} batches"),
+                Err(e) => eprintln!("Deactivate Failed {:?}", e)
+            }
+            
+            app.manage(session::Session(std::sync::Mutex::new(None)));
+            app.manage(pool);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            auth::login,
+            auth::get_current_user,
+            auth::logout,
+            billing::billing_get_product,
+            billing::billing_get_batches,
+            billing::add_order,
+            inventory::inventory_get_product,
+            inventory::inventory_get_batches,
+            inventory::update_reorder_level,
+            inventory::update_expiry_warning,
+            inventory::disable_batch,
+            new_stock::add_new_stock,
+            reorder::generate_reorder_list,
+            expired::generate_expired_list,
+            sales::get_sales_summary,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
