@@ -77,24 +77,16 @@ function render(summary: SalesSummary): void {
     animateNumber(avgOrder, new Decimal(summary.average_order), formatMoney);
     animateNumber(discountTotal, new Decimal(summary.discount_total), formatMoney);
     
-    chartTitle.textContent = range === "daily" ? "Sales by hour" : "Sales by day";
-    renderChart(visibleBuckets(summary.buckets));
+    chartTitle.textContent = range === "daily" ? "Sales by hour" : range === "yearly" ? "Sales by month" : "Sales by day";
+    renderChart(summary.buckets);
     renderSplit(new Decimal(summary.cash_total), new Decimal(summary.card_total));
     renderTopProducts(summary);
 }
 
-/** A day has 24 hour buckets; show only the hours around the sales (at least 8 hours). */
-function visibleBuckets(buckets: SalesBucket[]): SalesBucket[] {
-    if (range !== "daily") return buckets;
-    const busy = buckets.map((b, hour) => (new Decimal(b.total).isZero() ? -1 : hour)).filter((hour) => hour >= 0);
-    if (busy.length === 0) return buckets.slice(8, 19);                        // no sales: show a normal shop day
-    const first = busy[0];
-    const last = Math.max(busy[busy.length - 1], Math.min(first + 7, 23));
-    return buckets.slice(first, last + 1);
-}
-
+/** The hourly chart (24 bars) scrolls sideways; the others fit on the screen. */
 function renderChart(buckets: SalesBucket[]): void {
     chart.innerHTML = "";
+    chart.classList.toggle("scrollable", range === "daily");
     const totals = buckets.map((b) => new Decimal(b.total));
     const max = totals.reduce((m, t) => Decimal.max(m, t), new Decimal(0));
     const fills: HTMLDivElement[] = [];
@@ -127,6 +119,14 @@ function renderChart(buckets: SalesBucket[]): void {
         const percent = max.isZero() ? "0" : totals[i].div(max).times(100).toFixed(1);
         fill.style.setProperty("--h", `${percent}%`);
     });
+    
+    // open the hourly chart at the first hour with sales (or 8 AM on an empty day)
+    chart.scrollLeft = 0;
+    if (range === "daily") {
+        const firstSale = totals.findIndex((total) => !total.isZero());
+        const bar = chart.children[firstSale === -1 ? 8 : firstSale] as HTMLElement | undefined;
+        if (bar) chart.scrollLeft = Math.max(0, bar.offsetLeft - 20);
+    }
 }
 
 function renderSplit(cash: Decimal, card: Decimal): void {
@@ -177,12 +177,16 @@ async function load(): Promise<void> {
     }
 }
 
-/** Move the date by one day, week or month. */
+/** Move the date by one day, week, month or year. */
 function shift(date: Date, direction: -1 | 1): Date {
     const d = new Date(date);
     if (range === "daily") d.setDate(d.getDate() + direction);
     else if (range === "weekly") d.setDate(d.getDate() + 7 * direction);
-    else {
+    else if (range === "yearly") {
+        d.setMonth(0, 1);                       // 1 Jan, so "29 Feb + 1 year" can't overflow
+        d.setFullYear(d.getFullYear() + direction);
+    }
+    else if (range === "monthly") {
         d.setDate(1);                          // avoids "31 Jan + 1 month" landing in March
         d.setMonth(d.getMonth() + direction);
     }
@@ -200,6 +204,13 @@ tabs.forEach((tab) => {
         void load();
     });
 });
+
+// a mouse wheel only scrolls up and down, so turn it into sideways scrolling over the hourly chart
+chart.addEventListener("wheel", (event: WheelEvent) => {
+    if (!chart.classList.contains("scrollable")) return;
+    event.preventDefault();
+    chart.scrollLeft += event.deltaY;
+}, { passive: false });
 
 prevButton.addEventListener("click", () => { anchor = shift(anchor, -1); void load(); });
 nextButton.addEventListener("click", () => { anchor = shift(anchor, 1); void load(); });

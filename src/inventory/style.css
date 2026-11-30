@@ -13,7 +13,7 @@
     background: var(--surface);
 }
 
-#invn_table input[type="text"] {
+#invn_table input[type="text"], .batch_window input[type="text"] {
     width: 72px;
     padding: 4px 8px;
     background: var(--bg);
@@ -105,3 +105,6 @@ td.danger {
 .summary_total strong { color: var(--accent); font-size: 1.3rem; }
 
 #batch_menu { z-index: 102; }
+
+.row_menu_danger { color: var(--critical-edge); }
+.row_menu_danger:hover { background: var(--critical-fill); }

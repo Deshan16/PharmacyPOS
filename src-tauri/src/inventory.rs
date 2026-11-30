@@ -45,6 +45,13 @@ pub struct BatchRow {
     pub in_expiry_period: bool // if the batch is in expiration period, this is true.
 }
 
+#[derive(serde::Deserialize)]
+pub struct UnitPriceChangeData {
+    pub batch_id: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub price: Decimal
+}
+
 /// get all the products from the database.
 #[tauri::command]
 pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<ProductRow>, AppErrors> {
@@ -153,6 +160,31 @@ pub async fn disable_batch(pool: State<'_, MySqlPool>, session: State<'_, Sessio
             WHERE batch_id = ? AND is_active = TRUE;
         ")
         .bind(batch_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    
+    if res.rows_affected() == 0 {
+        return Err(AppErrors::FailedToUpdateDatabase("Batch not found or already disabled".to_string()));
+    }
+    
+    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_price(pool: State<'_, MySqlPool>, session: State<'_, Session>, details: UnitPriceChangeData) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    
+    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    
+    let res = sqlx::query("
+            UPDATE Batches SET unit_sell_price = ?
+            WHERE batch_id = ?;
+        ")
+        .bind(details.price)
+        .bind(details.batch_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;

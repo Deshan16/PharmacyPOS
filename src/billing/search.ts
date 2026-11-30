@@ -103,10 +103,10 @@ function resetSearch() {
     batchTableBox.hidden = true;
 }
 
-const getProducts = (text: string) => {
+function getProducts(text: string) {
     return invoke<BillingProductRow[]>("billing_get_product", { text });
 }   
 
-const getBatches = (prodId: number) => {
+function getBatches(prodId: number) {
     return invoke<BillingBatchRow[]>("billing_get_batches", { prodId });
 }

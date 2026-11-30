@@ -39,8 +39,8 @@ export function initBillingTable(): void {
         optionMenu.hidden = true;
     });
     
-    optionButtonBuilder().addEventListener("click", (event: PointerEvent) => {
-        const item = (event.target as HTMLElement).closest<HTMLButtonElement>(".row_menu_btn");
+    optionMenu.addEventListener("click", (event: PointerEvent) => {
+        const item = (event.target as HTMLElement).closest<HTMLButtonElement>(".row_menu_item");
         
         if (!activeRow || !item) return;
         
@@ -105,7 +105,7 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
     });
     
     tableRow.insertCell().appendChild(optionButtonBuilder());
-    tableRow.insertCell().setAttribute("data-id", String(batchRow.batch_id));
+    tableRow.setAttribute("data-id", String(batchRow.batch_id));
 }
 
 function inputBuilder() {
@@ -123,7 +123,7 @@ function inputBuilder() {
 
 function optionButtonBuilder() {
     const button = document.createElement("button");
-    button.classList.add("row_menu_button");
+    button.classList.add("row_menu_btn");
     button.type = "button";
     button.innerHTML = "&#8943;";
     button.setAttribute("aria-label", "Item option");

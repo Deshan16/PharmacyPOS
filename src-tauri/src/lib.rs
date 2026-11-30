@@ -41,6 +41,7 @@ pub fn run() {
             inventory::inventory_get_batches,
             inventory::update_reorder_level,
             inventory::update_expiry_warning,
+            inventory::update_price,
             inventory::disable_batch,
             new_stock::add_new_stock,
             reorder::generate_reorder_list,

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type SalesRange = "daily" | "weekly" | "monthly";
+export type SalesRange = "daily" | "weekly" | "monthly" | "yearly";
 
 export interface SalesBucket {
     /// Short axis label: "9", "Mon", "16".

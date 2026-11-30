@@ -31,6 +31,11 @@ interface InventoryBatchRow {
     in_expiry_period: boolean
 }
 
+interface UnitPriceChangeData {
+    batch_id: number,
+    price: string
+}
+
 const user = await requireUser();
 
 const productTableBody = mustGet<HTMLTableSectionElement>("#invn_table tbody");
@@ -88,7 +93,8 @@ function init(): void {
                 const inp1 = activeInventoryRow.cells[8].querySelector("input");
                 if (inp1) {
                     inp1.disabled = false;
-                    inp1.focus()
+                    inp1.focus();
+                    inp1.select();
                 }
                 break;
                 
@@ -96,7 +102,8 @@ function init(): void {
                 const inp2 = activeInventoryRow.cells[9].querySelector("input");
                 if (inp2) {
                     inp2.disabled = false;
-                    inp2.focus()
+                    inp2.focus();
+                    inp2.select();
                 }
             break;
         }
@@ -107,12 +114,25 @@ function init(): void {
         if (!item || !activeBatch) return;
         
         batchMenu.hidden = true;
-        try {
-            await disableBatch(activeBatch.id);
-            activeBatch.row.remove();
-            loadData('');
-        } catch (err) {
-            alert(err);
+        switch (item.getAttribute("data-action")) {
+            case "disable_batch":
+                try {
+                    await disableBatch(activeBatch.id);
+                    activeBatch.row.remove();
+                    loadData('');
+                } catch (err) {
+                    alert(err);
+                }
+                break;
+            
+            case "change_price":
+                const inp1 = activeBatch.row.cells[3].querySelector("input");
+                if (inp1) {
+                    inp1.disabled = false;
+                    inp1.focus()
+                    inp1.select();
+                }
+                break;
         }
     });
 }
@@ -161,6 +181,12 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
     
     const reorderLevelInput = inputBuilder(prodRow.reorder_level);
     reorderLevelInput.addEventListener("blur", async () => {
+        const value = parseInt(reorderLevelInput.value);
+        if (isNaN(value)) {
+            reorderLevelInput.value = prodRow.reorder_level;
+            reorderLevelInput.disabled = true;
+            return;
+        }
         try {
             await updateReorderLevel(prodRow.prod_id, reorderLevelInput.value);
         } catch (err) {
@@ -171,6 +197,12 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
     
     const expiryWarningInput = inputBuilder(String(prodRow.expiry_warning_days));
     expiryWarningInput.addEventListener("input", async () => {
+        const value = parseInt(expiryWarningInput.value);
+        if (isNaN(value)) {
+            expiryWarningInput.value = String(prodRow.expiry_warning_days);
+            expiryWarningInput.disabled = true;
+            return;
+        }
         try {
             await updateExpiryWarning(prodRow.prod_id, parseInt(expiryWarningInput.value));
         } catch (err) {
@@ -197,7 +229,17 @@ function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: Inventory
     batchTableRow.insertCell().innerText = String(batchRow.batch_id);
     batchTableRow.insertCell().innerText = batchRow.batch_number;
     batchTableRow.insertCell().innerText = batchRow.unit_bought_price;
-    batchTableRow.insertCell().innerText = batchRow.unit_sell_price;
+    
+    const unitPriceInput = inputBuilder(batchRow.unit_sell_price);
+    unitPriceInput.addEventListener("blur", async () => {
+        try {
+            await updateUnitPrice({ batch_id: batchRow.batch_id, price: unitPriceInput.value });
+        } catch (err) {
+            alert(err);
+        }
+    });
+    
+    batchTableRow.insertCell().appendChild(unitPriceInput);
     batchTableRow.insertCell().innerText = batchRow.expiry_date;
     
     const remainingDaysCell = batchTableRow.insertCell();
@@ -282,15 +324,19 @@ function inventoryGetBatches(prodId: number): Promise<InventoryBatchRow[]> {
 }
 
 function updateReorderLevel(prod_id: number, value: string): Promise<void> {
-	return invoke("inventory_update_reorder_level", { prodId: prod_id, value: value });
+	return invoke("update_reorder_level", { prodId: prod_id, value: value });
 }
 
 function updateExpiryWarning(prod_id: number, value: number): Promise<void> {
-	return invoke("inventory_update_expiry_warning", { prodId: prod_id, value: value });
+	return invoke("update_expiry_warning", { prodId: prod_id, value: value });
 }
 
 function disableBatch(batch_id: number): Promise<void> {
     return invoke("disable_batch", { batchId: batch_id });
+}
+
+function updateUnitPrice(details: UnitPriceChangeData): Promise<void> {
+    return invoke("update_price", { details: details });
 }
 
 // [end]====================================================[invokes]=======================================================

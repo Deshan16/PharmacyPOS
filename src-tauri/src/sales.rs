@@ -82,6 +82,11 @@ fn bounds(range: &str, date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErr
             let end = start.checked_add_months(Months::new(1)).ok_or_else(bad)?;
             Ok((start, end))
         }
+        "yearly" => {
+            let start = NaiveDate::from_ymd_opt(date.year(), 1, 1).ok_or_else(bad)?;
+            let end = NaiveDate::from_ymd_opt(date.year() + 1, 1, 1).ok_or_else(bad)?;
+            Ok((start, end))
+        }
         _ => Err(bad())
     }
 }
@@ -119,7 +124,11 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         .await
         .map_err(db_err)?;
     
-    let buckets = if range == "daily" { hourly_buckets(pool, start, end).await? } else { daily_buckets(pool, start, end, range == "weekly").await? };
+    let buckets = match range {
+        "daily" => hourly_buckets(pool, start, end).await?,
+        "yearly" => monthly_buckets(pool, start, end).await?,
+        _ => daily_buckets(pool, start, end, range == "weekly").await?,
+    };
     
     // revenue = quantity x the batch's selling price, before any order discount
     let top_products = sqlx::query_as::<_, TopProduct>("
@@ -219,4 +228,29 @@ async fn daily_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate, weekl
 pub async fn get_sales_summary(pool: State<'_, MySqlPool>, session: State<'_, Session>, range: String, date: NaiveDate) -> Result<SalesSummary, AppErrors> {
     require_admin(&session)?;
     fetch_summary(pool.inner(), &range, date).await
+}
+
+const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"];
+
+async fn monthly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
+    let rows = sqlx::query_as::<_, (i64, Decimal)>("
+            SELECT CAST(MONTH(order_date) AS SIGNED) AS bucket,
+                SUM(total_amount - COALESCE(discount, 0)) AS total
+            FROM Orders
+            WHERE order_date >= ? AND order_date < ? AND order_status = ?
+            GROUP BY bucket;
+        ")
+        .bind(start).bind(end).bind(COMPLETE)
+        .fetch_all(pool).await.map_err(db_err)?;
+    
+    let by_month: HashMap<i64, Decimal> = rows.into_iter().collect();
+    Ok((1..=12).map(|month| {
+        let name = MONTH_NAMES[(month - 1) as usize];
+        SalesBucket {
+            label: name[..3].to_string(),                        // "Jan"
+            full_label: format!("{} {}", name, start.year()),    // "January 2026"
+            total: by_month.get(&month).copied().unwrap_or(Decimal::ZERO),
+        }
+    }).collect())
 }
