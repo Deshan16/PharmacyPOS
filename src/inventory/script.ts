@@ -190,7 +190,7 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
         try {
             await updateReorderLevel(prodRow.prod_id, reorderLevelInput.value);
         } catch (err) {
-            alert(err);
+            alert("Enter a valid value for Reorder level.");
         }
     });
     invTableRow.insertCell().appendChild(reorderLevelInput);
@@ -206,7 +206,7 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
         try {
             await updateExpiryWarning(prodRow.prod_id, parseInt(expiryWarningInput.value));
         } catch (err) {
-            alert(err);
+            alert("Enter a valid value for Expiry warning days.");
         }
     });
     invTableRow.insertCell().appendChild(expiryWarningInput);
@@ -232,10 +232,16 @@ function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: Inventory
     
     const unitPriceInput = inputBuilder(batchRow.unit_sell_price);
     unitPriceInput.addEventListener("blur", async () => {
+        const parsedValue = parseInt(unitPriceInput.value);
+        if (isNaN(parsedValue)) {
+            unitPriceInput.value = batchRow.unit_sell_price;
+            unitPriceInput.disabled = true;
+            return;
+        }
         try {
             await updateUnitPrice({ batch_id: batchRow.batch_id, price: unitPriceInput.value });
         } catch (err) {
-            alert(err);
+            alert("Enter a valid value for unit price.");
         }
     });
     
