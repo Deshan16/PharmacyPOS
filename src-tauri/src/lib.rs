@@ -44,6 +44,7 @@ pub fn run() {
             inventory::update_price,
             inventory::disable_batch,
             new_stock::add_new_stock,
+            new_stock::get_product_id_for_stock,
             reorder::generate_reorder_list,
             expired::generate_expired_list,
             sales::get_sales_summary,

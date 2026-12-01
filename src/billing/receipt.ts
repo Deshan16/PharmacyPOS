@@ -39,7 +39,10 @@ const rs = (value: string | Decimal)=> `Rs. ${value}`;
  * @returns Raw PDF file bytes ready to be written to disk or sent to a printer.
  */
 export function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: string, change: string): Uint8Array<ArrayBuffer> {
-  const innerW = W - 2 * M;
+    const innerW = W - 2 * M;
+    const discount = new Decimal(orderDetails.discount);
+    const hasDiscount = discount.gt(0);
+    const payable = new Decimal(orderDetails.total_amount).minus(discount);
 
     // First pass: measure wrapped line counts for item names to determine exact dynamic height.
     const probe = new jsPDF({ unit: "mm", format: [W, 100] });
@@ -53,7 +56,7 @@ export function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: st
 
     // 16 fixed header/footer lines + dynamic item name lines + 1 qty/price line per item.
     const itemLines  = rows.reduce((n, r) => n + r.nameLines.length + 1, 0);
-    const height = (16 + itemLines) * LINE + 2* M;
+    const height = (16 + (hasDiscount ? 2 : 0) + itemLines) * LINE + 2 * M;
 
     // Second pass: render the final receipt with the exact calculated page height.
     const doc = new jsPDF({ unit: "mm", format: [W, height] });
@@ -81,6 +84,7 @@ export function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: st
         y += LINE;
     };
     
+    
     center(SHOP.name);
     center(SHOP.address);
     center(SHOP.phone);
@@ -98,7 +102,11 @@ export function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: st
     }
     
     rule();
-    leftRight("TOTAL", rs(orderDetails.total_amount), true);
+    if (hasDiscount) {
+        leftRight("Subtotal", rs(orderDetails.total_amount));
+        leftRight("Discount", `-${rs(discount.toFixed(2))}`);
+    }
+    leftRight("TOTAL", rs(payable.toFixed(2)), true);
     leftRight("Payment", orderDetails.payment_method);
     leftRight("Paid", rs(paid));
     leftRight("Change", rs(change));

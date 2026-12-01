@@ -22,7 +22,7 @@ interface NewBatchDetails {
     expiry_date: string,
 }
 
-await requireUser();  // Rediret back to login page. Prevent access by not logged in users.
+await requireUser();  // Redirect back to login page. Prevent access by not logged in users.
 
 const form = mustGet<HTMLFormElement>("#stock_form");
 const searchWindow = mustGet<HTMLDivElement>("#search_window");
@@ -45,17 +45,75 @@ const productBox = mustGet<HTMLDivElement>("#product_box");
 let selectedProductId: number | null = null;
 const today = new Date().toLocaleDateString();
 
-mustGet<HTMLButtonElement>("#search_product").addEventListener("click", async () => {
-    searchWindow.hidden = false;
-    overlay.hidden = false;
-    searchTextBox.focus();
-});
+initAddStock();
 
-searchTextBox.addEventListener("input", () => {
-    clearTextButton.hidden = searchTextBox.value === '';
-    tableBox.hidden = searchTextBox.value === '';
-    loadData(searchTextBox.value);
-});
+function initAddStock() {
+    mustGet<HTMLButtonElement>("#search_product").addEventListener("click", async () => {
+        searchWindow.hidden = false;
+        overlay.hidden = false;
+        searchTextBox.focus();
+    });
+    
+    searchTextBox.addEventListener("input", () => {
+        clearTextButton.hidden = searchTextBox.value === '';
+        tableBox.hidden = searchTextBox.value === '';
+        loadData(searchTextBox.value);
+    });
+    
+    overlay.addEventListener("click", () => {
+        closeSearchWindow();
+    });
+    
+    form.addEventListener("input", clearMessage);
+    
+    form.addEventListener("submit", async (event: SubmitEvent) => {
+        event.preventDefault();
+        
+        const error = validate();
+        if (error) {
+            showMessage(error, true);
+            return;
+        }
+        
+        const batchNumber = batchNumberInput.value.trim();
+        mustGet<HTMLButtonElement>("#submit_stock").disabled = true;
+        const batch: NewBatchDetails = {
+            prod_id: selectedProductId!,
+            batch_number: batchNumber,
+            quantity: new Decimal(quantityInput.value).toFixed(4),
+            unit_bought_price: new Decimal(boughtPriceInput.value).toFixed(2),
+            unit_sell_price: new Decimal(sellPriceInput.value).toFixed(2),
+            expiry_date: expiryDateInput.value
+        }
+        
+        try {
+            await addBatchToDatabase(batch);
+            resetFrom();
+            showMessage(`Batch ${batchNumber} added to ${nameDisplay.textContent}.`, false);
+        } catch (err) {
+            alert(err);
+        } finally {
+            mustGet<HTMLButtonElement>("#submit_stock").disabled = false;
+        }
+    });
+    
+    document.addEventListener("keydown", (event: KeyboardEvent) => {
+        if (event.key === "Escape" && !searchWindow.hidden) closeSearchWindow();
+    });
+    
+    clearTextButton.addEventListener("click", clearSearchWindow);
+    
+    [quantityInput, boughtPriceInput, sellPriceInput].forEach((inp) => {
+        inp.addEventListener("input", () => inputFilter(inp));
+    });
+    
+    expiryDateInput.addEventListener("input", () => {
+        const digits = expiryDateInput.value.replace("/\D/g", '').slice(0, 10);
+        expiryDateInput.value = digits
+                .replace(/^(\d{4})(\d{1,2})/, "$1-$2")
+                .replace(/^(\d{4}-\d{2})(\d{1,2})/, "$1-$2");
+    });
+}
 
 async function loadData(text: string): Promise<void> {
     try {
@@ -78,54 +136,11 @@ async function loadData(text: string): Promise<void> {
     }
 }
 
-overlay.addEventListener("click", () => {
-    closeSearchWindow();
-});
-
-form.addEventListener("input", clearMessage);
-
-form.addEventListener("submit", async (event: SubmitEvent) => {
-    event.preventDefault();
-    
-    const error = validate();
-    if (error) {
-        showMessage(error, true);
-        return;
-    }
-    
-    const batchNumber = batchNumberInput.value.trim();
-    mustGet<HTMLButtonElement>("#submit_stock").disabled = true;
-    const batch: NewBatchDetails = {
-        prod_id: selectedProductId!,
-        batch_number: batchNumber,
-        quantity: new Decimal(quantityInput.value).toFixed(4),
-        unit_bought_price: new Decimal(boughtPriceInput.value).toFixed(2),
-        unit_sell_price: new Decimal(sellPriceInput.value).toFixed(2),
-        expiry_date: expiryDateInput.value
-    }
-    
-    try {
-        await addBatchToDatabase(batch);
-        resetFrom();
-        showMessage(`Batch ${batchNumber} added to ${nameDisplay.textContent}.`, false);
-    } catch (err) {
-        alert(err);
-    } finally {
-        mustGet<HTMLButtonElement>("#submit_stock").disabled = false;
-    }
-});
-
-document.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !searchWindow.hidden) closeSearchWindow();
-});
-
 function closeSearchWindow(): void {
     clearSearchWindow();
     searchWindow.hidden = true;
     overlay.hidden = true;
 }
-
-clearTextButton.addEventListener("click", clearSearchWindow);
 
 function clearSearchWindow(): void {
     searchTextBox.value = '';
@@ -184,10 +199,6 @@ function clearMessage(): void {
     formMsgBar.hidden = true;
 }
 
-[quantityInput, boughtPriceInput, sellPriceInput].forEach((inp) => {
-    inp.addEventListener("input", () => inputFilter(inp));
-});
-
 function resetFrom(): void {
     form.reset();
     selectedProductId = null;
@@ -195,13 +206,6 @@ function resetFrom(): void {
     nameDisplay.textContent = "No product selected";
     productBox.classList.remove("selected");
 }
-
-expiryDateInput.addEventListener("input", () => {
-    const digits = expiryDateInput.value.replace("/\D/g", '').slice(0, 10);
-    expiryDateInput.value = digits
-            .replace(/^(\d{4})(\d{1,2})/, "$1-$2")
-            .replace(/^(\d{4}-\d{2})(\d{1,2})/, "$1-$2");
-});
 
 function isValidDate(value: string): boolean {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -211,10 +215,14 @@ function isValidDate(value: string): boolean {
     return date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d;
 }
 
-export function getIdForAddStock(text: string): Promise<StockProductSearch[]> {
+// [start]====================================[invoke]======================================================
+
+function getIdForAddStock(text: string): Promise<StockProductSearch[]> {
 	return invoke<StockProductSearch[]>("get_product_id_for_stock", { text: text });
 }
 
-export function addBatchToDatabase(batchDetails: NewBatchDetails): Promise<void> {
-	return invoke("add_batch_to_database", { batch: batchDetails });
+function addBatchToDatabase(batchDetails: NewBatchDetails): Promise<void> {
+	return invoke("add_new_stock", { batch: batchDetails });
 }
+
+// [end]======================================[invoke]======================================================

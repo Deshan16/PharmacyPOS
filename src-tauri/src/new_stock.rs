@@ -7,6 +7,17 @@ use rust_decimal::Decimal;
 use sqlx::MySqlPool;
 use tauri::State;
 
+#[derive(sqlx::FromRow, serde::Serialize)]
+pub struct StockProductSearch {
+    pub prod_id: i64,
+    pub prod_type: String,
+    pub name: String,
+    pub generic_name: Option<String>,
+    pub company: Option<String>,
+    pub strength: Option<String>,
+    pub form: Option<String>
+}
+
 #[derive(serde::Deserialize)]
 pub struct BatchDetails {
     pub prod_id: i64,
@@ -18,6 +29,25 @@ pub struct BatchDetails {
     #[serde(with = "rust_decimal::serde::str")]
     pub unit_sell_price: Decimal,
     pub expiry_date: NaiveDate
+}
+
+#[tauri::command]
+pub async fn get_product_id_for_stock(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<StockProductSearch>, AppErrors> {
+    require_admin(&session)?;
+    let parameter = format!("%{}%", text);
+    let ids = sqlx::query_as::<_, StockProductSearch>("
+            SELECT P.prod_id, P.prod_type, P.name, M.generic_name, M.company, M.form, M.strength
+            FROM Product P LEFT JOIN Medicines M ON M.prod_id = P.prod_id
+            WHERE P.name LIKE ? OR M.generic_name LIKE ? OR M.company LIKE ?;
+        ")
+        .bind(&parameter)
+        .bind(&parameter)
+        .bind(&parameter)
+        .fetch_all(pool.inner())
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+    
+    Ok(ids)
 }
 
 #[tauri::command]
