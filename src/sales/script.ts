@@ -1,8 +1,15 @@
+/**
+ * @fileoverview Frontend controller for the sales analytics dashboard.
+ * Manages period navigation (daily, weekly, monthly, yearly), animated KPI counters,
+ * staggered bar chart rendering, payment method split bars, and top-selling product tables.
+ */
+
+
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
-import { mustGet } from "../utilities";
+import { formatMoney, formatQuantity, mustGet } from "../utilities";
 import { getSalesSummary, SalesBucket, SalesRange, SalesSummary } from "./utility";
-import { formatMoney, formatPeriod, formatQuantity, toIso } from "./format";
+import { formatPeriod, toIso } from "./format";
 
 await requireUser();
 
@@ -37,7 +44,18 @@ let requestCounter = 0;         // so a slow old response can't overwrite a newe
 
 // [start]=======================================[animation helpers]================================================================
 
-/** Count a number up (or down) from what is on screen now to the new value. */
+/**
+ * Smoothly animates a numeric KPI element from its previously rendered value to `to`
+ * using a cubic ease-out curve.
+ *
+ * Cancels any in-flight animation on the same element via a timestamp token in `dataset.animation`
+ * and skips animation immediately if `reducedMotion` is enabled or the value is unchanged.
+ *
+ * @param el - Target DOM element whose text content will be updated.
+ * @param to - Target {@link Decimal} value to animate toward.
+ * @param format - Formatter function applied to intermediate and final values.
+ * @param duration - Animation duration in milliseconds (defaults to `700`).
+ */
 function animateNumber(el: HTMLElement, to: Decimal, format: (value: Decimal) => string, duration = 700): void {
     const from = Number(el.dataset.value ?? "0");
     const target = to.toNumber();
@@ -65,7 +83,13 @@ function animateNumber(el: HTMLElement, to: Decimal, format: (value: Decimal) =>
 // [end]=========================================[animation helpers]================================================================
 
 // [start]=======================================[rendering]================================================================
-
+/**
+ * Updates all dashboard UI sections with data from a {@link SalesSummary} response,
+ * including navigation button states, animated KPI cards, the sales chart, payment split,
+ * and the top-selling products table.
+ *
+ * @param summary - Aggregated sales data for the active reporting period.
+ */
 function render(summary: SalesSummary): void {
     periodLabel.textContent = formatPeriod(summary, range);
     prevButton.disabled = false;
@@ -83,7 +107,14 @@ function render(summary: SalesSummary): void {
     renderTopProducts(summary);
 }
 
-/** The hourly chart (24 bars) scrolls sideways; the others fit on the screen. */
+/**
+ * Renders the vertical bar chart for time-series sales buckets with staggered CSS fill animations.
+ *
+ * Enables horizontal scrolling for 24-hour `"daily"` charts and automatically scrolls to the
+ * first hour containing sales (defaulting to 08:00 if no sales occurred).
+ *
+ * @param buckets - Chronological list of {@link SalesBucket} items to plot.
+ */
 function renderChart(buckets: SalesBucket[]): void {
     chart.innerHTML = "";
     chart.classList.toggle("scrollable", range === "daily");
@@ -129,6 +160,12 @@ function renderChart(buckets: SalesBucket[]): void {
     }
 }
 
+/**
+ * Updates the cash vs. card revenue totals and animates their proportional progress bar widths.
+ *
+ * @param cash - Net revenue collected via cash payments.
+ * @param card - Net revenue collected via card payments.
+ */
 function renderSplit(cash: Decimal, card: Decimal): void {
     const total = cash.plus(card);
     const percent = (part: Decimal) => (total.isZero() ? "0" : part.div(total).times(100).toFixed(1));
@@ -138,6 +175,12 @@ function renderSplit(cash: Decimal, card: Decimal): void {
     cardBar.style.setProperty("--w", `${percent(card)}%`);
 }
 
+/**
+ * Populates the top-selling products table with ranked rows and staggered entrance delays,
+ * or displays the empty-state message when no products were sold in the period.
+ *
+ * @param summary - Sales summary containing the `top_products` list.
+ */
 function renderTopProducts(summary: SalesSummary): void {
     topProducts.innerHTML = "";
     emptyMessage.hidden = summary.top_products.length > 0;
@@ -162,7 +205,11 @@ function renderTopProducts(summary: SalesSummary): void {
 
 
 // [start]=======================================[loading + controls]================================================================
-
+/**
+ * Fetches the sales summary for the current `range` and `anchor` date and renders the dashboard.
+ *
+ * Uses `requestCounter` to discard stale responses if the user switches tabs or dates rapidly.
+ */
 async function load(): Promise<void> {
     const thisRequest = ++requestCounter;
     page.classList.add("loading");
@@ -177,7 +224,17 @@ async function load(): Promise<void> {
     }
 }
 
-/** Move the date by one day, week, month or year. */
+/**
+ * Returns a new {@link Date} shifted backward (`-1`) or forward (`1`) by one reporting period
+ * according to the active `range`.
+ *
+ * Normalizes monthly and yearly shifts to the 1st of the month/year to prevent calendar rollover
+ * bugs (e.g., Jan 31 + 1 month overflowing into March, or Feb 29 + 1 year overflowing).
+ *
+ * @param date - Anchor date to shift from.
+ * @param direction - `-1` for the previous period, or `1` for the next period.
+ * @returns A new {@link Date} falling inside the adjacent period.
+ */
 function shift(date: Date, direction: -1 | 1): Date {
     const d = new Date(date);
     if (range === "daily") d.setDate(d.getDate() + direction);

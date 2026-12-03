@@ -1,3 +1,9 @@
+//! Inventory management Tauri commands and data models.
+//!
+//! Provides endpoints for querying products and batches, checking stock and
+//! expiration statuses, and performing administrative updates on product
+//! thresholds, batch availability, and unit prices.
+
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 
@@ -8,51 +14,103 @@ use crate::{
 use sqlx::MySqlPool;
 use tauri::State;
 
+/// Aggregated inventory and metadata representation of a product.
+///
+/// Combines general product details with active batch totals (stock levels,
+/// valuations, and expiration flags) and optional medicine-specific attributes.
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct ProductRow {
+    /// Unique database identifier for the product.
     pub prod_id: i64,
+    /// Category or type classification of the product (e.g., `"Medicine"`).
     pub prod_type: String,
+    /// Display or brand name of the product.
     pub name: String,
+    /// Minimum stock threshold before the product is flagged as low stock.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub reorder_level: Decimal, // Explicit serialization to string when send to frontend.
+    pub reorder_level: Decimal,
+    /// Total non-expired stock summed across all active batches.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub stock: Decimal, // sum total of all the stock of batches.
-    pub in_expiry_period: bool, // if one of the batch is in the expiration period, this is true.
+    pub stock: Decimal,
+    /// Indicates whether at least one active batch has stock and falls within
+    /// the product's `expiry_warning_days` window.
+    pub in_expiry_period: bool,
+    /// Indicates whether current non-expired `stock` is less than or equal to `reorder_level`.
     pub low_stock: bool,
+    /// Number of days prior to expiration at which a batch triggers a warning.
     pub expiry_warning_days: i64,
+    /// Total inventory valuation calculated from active batch stock and unit bought prices.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub total_value: Decimal,
-    // Medicine Specific Attributes.
+
+    // Medicine-specific attributes
+    /// Active pharmaceutical ingredient or generic name, if the product is a medicine.
     pub generic_name: Option<String>,
+    /// Manufacturer or pharmaceutical company name, if applicable.
     pub company: Option<String>,
+    /// Dosage strength (e.g., `"500mg"`), if applicable.
     pub strength: Option<String>,
-    pub form: Option<String>
+    /// Dosage form (e.g., `"Tablet"`, `"Syrup"`), if applicable.
+    pub form: Option<String>,
 }
 
-/// Type definition of how Batch data of a product coming from the database.
+
+/// Database representation of an individual product batch.
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct BatchRow {
+    /// Unique database identifier for the batch.
     pub batch_id: i64,
+    /// Manufacturer or internal lot/batch code.
     pub batch_number: String,
+    /// Cost per unit when purchased from the supplier.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub unit_bought_price: Decimal, // Explicit serialization to string when send to frontend.
+    pub unit_bought_price: Decimal,
+    /// Retail selling price per unit.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub unit_sell_price: Decimal, // Explicit serialization to string when send to frontend.
+    pub unit_sell_price: Decimal,
+    /// Calendar date on which the batch expires.
     pub expiry_date: NaiveDate,
+    /// Number of days remaining until `expiry_date` (negative if already expired).
     pub remaining: i64,
+    /// Available quantity remaining in this batch.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub current_stock: Decimal, // Explicit serialization to string when send to frontend.
-    pub in_expiry_period: bool // if the batch is in expiration period, this is true.
+    pub current_stock: Decimal,
+    /// Indicates whether the batch has stock and expires within the product's warning window.
+    pub in_expiry_period: bool,
 }
 
+/// Payload received from the frontend to update a batch's selling price.
 #[derive(serde::Deserialize)]
 pub struct UnitPriceChangeData {
+    /// Target batch ID to update.
     pub batch_id: i64,
+    /// New unit selling price, deserialized from a string to preserve precision.
     #[serde(with = "rust_decimal::serde::str")]
-    pub price: Decimal
+    pub price: Decimal,
 }
 
-/// get all the products from the database.
+/// Searches and retrieves all active products matching a query string.
+///
+/// Matches `text` using a case-insensitive substring search (`%text%`) against
+/// the product name, generic name, and manufacturer company. Aggregates stock
+/// levels, expiration warnings, and total inventory value across active batches.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify authentication.
+/// * `text` - Search filter string (pass an empty string `""` to fetch all active products).
+///
+/// # Errors
+///
+/// * Returns an authentication error from [`require_login`] if no user is logged in.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if the SQL query fails.
 #[tauri::command]
 pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<ProductRow>, AppErrors> {
     require_login(&session)?;
@@ -80,7 +138,21 @@ pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_
     Ok(rows)
 }
 
-/// get all the batches of a product by searching for product id.
+/// Retrieves all active batches associated with a specific product ID.
+///
+/// Calculates remaining days until expiration and flags batches that fall within
+/// the parent product's `expiry_warning_days` threshold.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify authentication.
+/// * `prod_id` - ID of the product whose batches should be fetched.
+///
+/// # Errors
+///
+/// * Returns an authentication error from [`require_login`] if no user is logged in.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if the SQL query fails.
 #[tauri::command]
 pub async fn inventory_get_batches(pool: State<'_, MySqlPool>, session: State<'_, Session>, prod_id: i64) -> Result<Vec<BatchRow>, AppErrors> {
     require_login(&session)?;
@@ -99,6 +171,22 @@ pub async fn inventory_get_batches(pool: State<'_, MySqlPool>, session: State<'_
     Ok(rows)
 }
 
+/// Updates the minimum stock reorder level for a product.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+/// * `prod_id` - ID of the target product.
+/// * `value` - New reorder threshold formatted as a decimal string.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToParseToDecimal`] if `value` cannot be parsed into a [`Decimal`].
+/// * Returns [`AppErrors::FailedToUpdateDatabase`] if the transaction fails or no matching product is found.
 #[tauri::command]
 pub async fn update_reorder_level(pool: State<'_, MySqlPool>, session: State<'_, Session>, prod_id: i64, value: String) -> Result<(), AppErrors> {
     require_admin(&session)?;
@@ -124,6 +212,21 @@ pub async fn update_reorder_level(pool: State<'_, MySqlPool>, session: State<'_,
     Ok(())
 }
 
+/// Updates the expiration warning threshold (in days) for a product.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// /// * session - Current user session state used to verify admin privileges.
+/// * prod_id - ID of the target product.
+/// * value - Number of days before expiry to begin flagging batches.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [require_admin] if the user is not an admin.
+/// * Returns [AppErrors::FailedToUpdateDatabase] if the transaction fails or the product does not exist.
 #[tauri::command]
 pub async fn update_expiry_warning(pool: State<'_, MySqlPool>, session: State<'_, Session>, prod_id: i64, value: i64) -> Result<(), AppErrors> {
     require_admin(&session)?;
@@ -149,6 +252,20 @@ pub async fn update_expiry_warning(pool: State<'_, MySqlPool>, session: State<'_
     Ok(())
 }
 
+/// Soft-deletes a batch by setting its is_active flag to FALSE.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * pool - Shared MySQL connection pool managed by Tauri state.
+/// * session - Current user session state used to verify admin privileges.
+/// * batch_id - ID of the active batch to disable.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [require_admin] if the user is not an admin.
+/// * Returns [AppErrors::FailedToUpdateDatabase] if the transaction fails, the batch
 #[tauri::command]
 pub async fn disable_batch(pool: State<'_, MySqlPool>, session: State<'_, Session>, batch_id: i64) -> Result<(), AppErrors> {
     require_admin(&session)?;
@@ -173,6 +290,20 @@ pub async fn disable_batch(pool: State<'_, MySqlPool>, session: State<'_, Sessio
     Ok(())
 }
 
+/// Updates the unit selling price of a specific batch.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * pool - Shared MySQL connection pool managed by Tauri state.
+/// * session - Current user session state used to verify admin privileges.
+/// * details - Struct containing the target batch_id and new unit price.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [require_admin] if the user is not an admin.
+/// * Returns [AppErrors::FailedToUpdateDatabase] if the transaction fails or the batch is not found.
 #[tauri::command]
 pub async fn update_price(pool: State<'_, MySqlPool>, session: State<'_, Session>, details: UnitPriceChangeData) -> Result<(), AppErrors> {
     require_admin(&session)?;

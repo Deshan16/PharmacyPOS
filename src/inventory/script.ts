@@ -1,40 +1,81 @@
+/**
+ * @fileoverview Frontend controller for the inventory management page.
+ * Handles product search filtering, batch drill-down modals, context menus,
+ * inline threshold/price editing, and inventory valuation summaries.
+ */
+
+
 import Decimal from "decimal.js";
-import { batchRowColorPicker, inputFilter, LABELS, mustGet, prodRowColorPicker } from "../utilities";
+import { batchRowColorPicker, formatMoney, formatQuantity, inputFilter, LABELS, mustGet, prodRowColorPicker } from "../utilities";
 import { isAdmin, requireUser } from "../auth";
 import { invoke } from "@tauri-apps/api/core";
 
-interface InventoryProductRow {
+/**
+ * Aggregated product inventory record returned by the Tauri backend.
+ */
+export interface InventoryProductRow {
+    /** Unique database identifier for the product. */
     prod_id: number,
+    /** Category code of the product (e.g., `"gro"` for grocery or medicine codes). */
     prod_type: string,
+    /** Display or brand name of the product. */
     name: string,
+    /** Minimum stock threshold before low-stock warning triggers, serialized as a decimal string. */
     reorder_level: string,
+    /** Total non-expired stock across active batches, serialized as a decimal string. */
     stock: string,
+    /** Indicates whether any active batch with stock falls within the expiration warning window. */
     in_expiry_period: boolean,
+    /** Indicates whether current stock is at or below `reorder_level`. */
     low_stock: boolean,
+    /** Number of days before expiration to begin flagging batches. */
     expiry_warning_days: number,
+    /** Total inventory valuation (`stock * unit_bought_price`), serialized as a decimal string. */
     total_value: string,
-    // Medicine Specific Attributes.
+    /** Active pharmaceutical ingredient or generic name, or `null` if not a medicine. */
     generic_name: string | null,
+    /** Manufacturer or pharmaceutical company name, or `null` if not applicable. */
     company: string | null,
+    /** Dosage strength (e.g., `"500mg"`), or `null` if not applicable. */
     strength: string | null,
+    /** Dosage form (e.g., `"Tablet"`, `"Syrup"`), or `null` if not applicable. */
     form: string | null,
 }
 
-interface InventoryBatchRow {
+
+/**
+ * Individual batch record displayed in the product batch drill-down modal.
+ */
+export interface InventoryBatchRow {
+    /** Unique database identifier for the batch. */
     batch_id: number,
+    /** Manufacturer or internal lot/batch code. */
     batch_number: string,
+    /** Cost per unit paid to the supplier, serialized as a decimal string. */
     unit_bought_price: string,
+    /** Retail selling price per unit, serialized as a decimal string. */
     unit_sell_price: string,
+    /** Calendar expiration date formatted as `"YYYY-MM-DD"`. */
     expiry_date: string,
+    /** Available quantity remaining in this batch, serialized as a decimal string. */
     current_stock: string,
+    /** Days remaining until `expiry_date` (negative if already expired). */
     remaining: number,
+    /** Indicates whether this batch expires within the parent product's warning window. */
     in_expiry_period: boolean
 }
 
+
+/**
+ * Payload sent to the backend when updating a batch's unit selling price.
+ */
 interface UnitPriceChangeData {
+    /** Target batch ID to update. */
     batch_id: number,
+    /** New unit selling price formatted as a decimal string. */
     price: string
 }
+
 
 const user = await requireUser();
 
@@ -50,9 +91,13 @@ const batchMenu = mustGet<HTMLDivElement>("#batch_menu");
 let activeInventoryRow: HTMLTableRowElement | null;
 let activeBatch: { id: number, row: HTMLTableRowElement } | null = null;
 
-init(); // init
+initInventory(); // init
 
-function init(): void {
+/**
+ * Initializes the inventory management view by loading initial product data
+ * and binding listeners for search filtering, modal dismissal, and admin context menus.
+ */
+function initInventory(): void {
     loadData("");         
     
     textInput.addEventListener("input",() => {
@@ -137,6 +182,12 @@ function init(): void {
     });
 }
 
+/**
+ * Fetches matching products from the backend, populates the main inventory table,
+ * attaches double-click batch drill-down handlers, and updates total valuation and count displays.
+ *
+ * @param text - Substring search query (pass `""` to load all active products).
+ */
 async function loadData(text:string): Promise<void> {
     const prodRows = await inventoryGetProducts(text);
     
@@ -168,7 +219,13 @@ async function loadData(text:string): Promise<void> {
 }
 
 // [start]============================================[Ui builder functions]======================================================
-
+/**
+ * Populates an inventory table row with product details, inline editable inputs
+ * for reorder level and expiry warning days, admin action controls, and status row styling.
+ *
+ * @param invTableRow - Target `<tr>` element to populate.
+ * @param prodRow - Product inventory record containing display and threshold values.
+ */
 function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProductRow) {
     invTableRow.insertCell().innerText = String(prodRow.prod_id);
     invTableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
@@ -177,13 +234,13 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
     invTableRow.insertCell().innerText = prodRow.company ? prodRow.company : '-';
     invTableRow.insertCell().innerText = prodRow.form ? prodRow.form : '-';
     invTableRow.insertCell().innerText = prodRow.strength ? prodRow.strength : '-';
-    invTableRow.insertCell().innerText = prodRow.stock;
+    invTableRow.insertCell().innerText = formatQuantity(new Decimal(prodRow.stock));
     
     const reorderLevelInput = inputBuilder(prodRow.reorder_level);
     reorderLevelInput.addEventListener("blur", async () => {
         const value = parseInt(reorderLevelInput.value);
         if (isNaN(value)) {
-            reorderLevelInput.value = prodRow.reorder_level;
+            reorderLevelInput.value = formatQuantity(new Decimal(prodRow.reorder_level));
             reorderLevelInput.disabled = true;
             return;
         }
@@ -225,16 +282,23 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
     invTableRow.setAttribute("data-id", String(prodRow.prod_id));
 }
 
+/**
+ * Populates a batch table row inside the drill-down modal with batch details,
+ * an inline editable selling price input, admin action controls, and expiration highlighting.
+ *
+ * @param batchTableRow - Target `<tr>` element to populate.
+ * @param batchRow - Batch record containing pricing, stock, and expiration metadata.
+ */
 function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: InventoryBatchRow): void {
     batchTableRow.insertCell().innerText = String(batchRow.batch_id);
     batchTableRow.insertCell().innerText = batchRow.batch_number;
-    batchTableRow.insertCell().innerText = batchRow.unit_bought_price;
+    batchTableRow.insertCell().innerText = formatMoney(new Decimal(batchRow.unit_bought_price));
     
     const unitPriceInput = inputBuilder(batchRow.unit_sell_price);
     unitPriceInput.addEventListener("blur", async () => {
         const parsedValue = parseInt(unitPriceInput.value);
         if (isNaN(parsedValue)) {
-            unitPriceInput.value = batchRow.unit_sell_price;
+            unitPriceInput.value = formatMoney(new Decimal(batchRow.unit_sell_price));
             unitPriceInput.disabled = true;
             return;
         }
@@ -262,6 +326,12 @@ function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: Inventory
     }
 }
 
+/**
+ * Builds the action menu trigger button (`⋯`) for a product row and positions
+ * the product context menu below the button on click.
+ *
+ * @returns Configured `<button>` element for opening product row options.
+ */
 function inventoryOptionButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.classList.add("row_menu_btn");
@@ -282,6 +352,13 @@ function inventoryOptionButton(): HTMLButtonElement {
     return button;
 }
 
+/**
+ * Creates a disabled text `<input>` pre-filled with `value` for inline table editing.
+ * Filters non-numeric input via {@link inputFilter} and commits edits on `Enter`.
+ *
+ * @param value - Initial string value to populate the input with.
+ * @returns Configured `<input>` element.
+ */
 function inputBuilder(value: string) {
     const input = document.createElement("input");
     input.type = "text";
@@ -297,6 +374,14 @@ function inputBuilder(value: string) {
     return input;
 }
 
+/**
+ * Builds the action menu trigger button (`⋯`) for a batch row and positions
+ * the batch context menu below the button on click.
+ *
+ * @param batch_id - Unique database identifier of the associated batch.
+ * @param row - Table row element representing the batch in the DOM.
+ * @returns Configured `<button>` element for opening batch row options.
+ */
 function batchOptionButton(batch_id: number, row: HTMLTableRowElement) {
     const button = document.createElement("button");
     button.classList.add("row_menu_btn");
@@ -321,26 +406,70 @@ function batchOptionButton(batch_id: number, row: HTMLTableRowElement) {
 
 // [start]==================================================[invokes]=======================================================
 
+/**
+ * Invokes the backend `inventory_get_product` command to retrieve filtered active products.
+ *
+ * @param text - Substring search filter matched against product name, generic name, or company.
+ * @returns A promise resolving to an array of {@link InventoryProductRow} records.
+ * @throws Rejects if the user is not logged in or the database query fails.
+ */
 function inventoryGetProducts(text: string): Promise<InventoryProductRow[]> {
 	return invoke<InventoryProductRow[]>("inventory_get_product", { text: text });
 }
 
+/**
+ * Invokes the backend `inventory_get_batches` command to fetch all active batches for a product.
+ *
+ * @param prodId - Unique database identifier of the parent product.
+ * @returns A promise resolving to an array of {@link InventoryBatchRow} records.
+ * @throws Rejects if the user is not logged in or the database query fails.
+ */
 function inventoryGetBatches(prodId: number): Promise<InventoryBatchRow[]> {
 	return invoke<InventoryBatchRow[]>("inventory_get_batches", { prodId: prodId });
 }
 
+/**
+ * Invokes the backend `update_reorder_level` command to update a product's low-stock threshold.
+ *
+ * @param prod_id - Unique database identifier of the target product.
+ * @param value - New reorder level formatted as a decimal string.
+ * @returns A promise that resolves once the database update commits.
+ * @throws Rejects if the user lacks admin privileges, parsing fails, or the database update errors.
+ */
 function updateReorderLevel(prod_id: number, value: string): Promise<void> {
 	return invoke("update_reorder_level", { prodId: prod_id, value: value });
 }
 
+/**
+ * Invokes the backend `update_expiry_warning` command to update a product's expiry warning window.
+ *
+ * @param prod_id - Unique database identifier of the target product.
+ * @param value - Number of days prior to expiration to flag batches.
+ * @returns A promise that resolves once the database update commits.
+ * @throws Rejects if the user lacks admin privileges or the database update errors.
+ */
 function updateExpiryWarning(prod_id: number, value: number): Promise<void> {
 	return invoke("update_expiry_warning", { prodId: prod_id, value: value });
 }
 
+/**
+ * Invokes the backend `disable_batch` command to soft-delete an active batch.
+ *
+ * @param batch_id - Unique database identifier of the batch to disable.
+ * @returns A promise that resolves once the database update commits.
+ * @throws Rejects if the user lacks admin privileges or the batch is not found/already disabled.
+ */
 function disableBatch(batch_id: number): Promise<void> {
     return invoke("disable_batch", { batchId: batch_id });
 }
 
+/**
+ * Invokes the backend `update_price` command to update a batch's unit selling price.
+ *
+ * @param details - {@link UnitPriceChangeData} payload containing the target `batch_id` and new `price`.
+ * @returns A promise that resolves once the database update commits.
+ * @throws Rejects if the user lacks admin privileges or the database update errors.
+ */
 function updateUnitPrice(details: UnitPriceChangeData): Promise<void> {
     return invoke("update_price", { details: details });
 }

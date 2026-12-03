@@ -1,3 +1,9 @@
+//! Stock intake Tauri commands and data models.
+//!
+//! Provides administrative endpoints for searching existing products during
+//! stock entry and recording new incoming product batches.
+
+
 use crate::{
     error::AppErrors,
     session::{Session, require_admin}
@@ -7,30 +13,65 @@ use rust_decimal::Decimal;
 use sqlx::MySqlPool;
 use tauri::State;
 
+/// Product summary returned when searching for items to restock.
+///
+/// Includes core product identifiers alongside optional medicine-specific metadata.
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct StockProductSearch {
+    /// Unique database identifier for the product.
     pub prod_id: i64,
+    /// Category or type classification of the product (e.g., `"Medicine"`).
     pub prod_type: String,
+    /// Display or brand name of the product.
     pub name: String,
+    /// Active pharmaceutical ingredient or generic name, if the product is a medicine.
     pub generic_name: Option<String>,
+    /// Manufacturer or pharmaceutical company name, if applicable.
     pub company: Option<String>,
+    /// Dosage strength (e.g., `"500mg"`), if applicable.
     pub strength: Option<String>,
-    pub form: Option<String>
+    /// Dosage form (e.g., `"Tablet"`, `"Syrup"`), if applicable.
+    pub form: Option<String>,
 }
 
+/// Payload received from the frontend when registering a new incoming batch of stock.
 #[derive(serde::Deserialize)]
 pub struct BatchDetails {
+    /// Target product ID to associate the new batch with.
     pub prod_id: i64,
+    /// Manufacturer or internal lot/batch code.
     pub batch_number: String,
+    /// Initial stock quantity received in this batch.
+    /// Deserialized from a string to preserve decimal precision.
     #[serde(with = "rust_decimal::serde::str")]
     pub quantity: Decimal,
+    /// Cost per unit paid to the supplier.
+    /// Deserialized from a string to preserve decimal precision.
     #[serde(with = "rust_decimal::serde::str")]
     pub unit_bought_price: Decimal,
+    /// Retail selling price per unit.
+    /// Deserialized from a string to preserve decimal precision.
     #[serde(with = "rust_decimal::serde::str")]
     pub unit_sell_price: Decimal,
-    pub expiry_date: NaiveDate
+    /// Calendar date on which the batch expires.
+    pub expiry_date: NaiveDate,
 }
 
+/// Searches products by name, generic name, or manufacturer for stock intake.
+///
+/// Performs a substring match (`%text%`) across product and medicine metadata.
+/// Requires administrator privileges.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+/// * `text` - Search query string used to filter matching products.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if the SQL query fails.
 #[tauri::command]
 pub async fn get_product_id_for_stock(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<StockProductSearch>, AppErrors> {
     require_admin(&session)?;

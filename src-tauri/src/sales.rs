@@ -1,3 +1,8 @@
+//! Sales analytics and reporting data models and aggregation helpers.
+//!
+//! Computes period-based sales summaries (daily, weekly, monthly, and yearly),
+//! payment method breakdowns, time-series chart buckets, and top-selling products.
+
 use crate::session::{Session, require_admin};
 use tauri::State;
 
@@ -9,66 +14,113 @@ use sqlx::MySqlPool;
 
 use crate::error::AppErrors;
 
-/// Value stored in Orders.order_status for a finished sale (the frontend sends "complete").
+/// Status value stored in `Orders.order_status` representing a completed sale.
 const COMPLETE: &str = "complete";
 
+/// Single time-series data point used for rendering sales charts on the frontend.
 #[derive(serde::Serialize)]
 pub struct SalesBucket {
-    /// Short axis label: "9", "Mon", "16".
+    /// Short axis label (e.g., `"9"`, `"Mon"`, `"16"`).
     pub label: String,
-    /// Longer text for the hover tooltip: "09:00", "Mon, 16 Nov 2026".
+    /// Descriptive label displayed in hover tooltips (e.g., `"09:00"`, `"Mon, 16 Nov 2026"`).
     pub full_label: String,
+    /// Net sales revenue recorded within this time bucket.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub total: Decimal
+    pub total: Decimal,
 }
 
+
+/// Aggregated sales performance for an individual product within a reporting period.
 #[derive(serde::Serialize, sqlx::FromRow)]
 pub struct TopProduct {
+    /// Formatted product display name (combining product name, strength, and dosage form).
     pub product: String,
+    /// Total units sold across completed orders in the period.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub quantity: Decimal,
+    /// Gross revenue generated (`quantity * unit_sell_price`) prior to order-level discounts.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
-    pub revenue: Decimal
+    pub revenue: Decimal,
 }
 
+
+/// Comprehensive sales report payload returned to the frontend for a given date range.
 #[derive(serde::Serialize)]
 pub struct SalesSummary {
-    /// First and last day of the period, "YYYY-MM-DD".
+    /// Inclusive start date of the reporting period formatted as `"YYYY-MM-DD"`.
     pub range_start: String,
+    /// Inclusive end date of the reporting period formatted as `"YYYY-MM-DD"`.
     pub range_end: String,
+    /// Total number of completed orders in the period.
     pub order_count: i64,
-    /// Money taken after discounts (Orders.total_amount minus Orders.discount).
+    /// Net revenue collected after subtracting discounts (`total_amount - discount`).
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub total_sales: Decimal,
+    /// Total quantity of individual items sold across all completed orders.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub items_sold: Decimal,
+    /// Mean net revenue per order, rounded to 2 decimal places (`0` if `order_count` is `0`).
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub average_order: Decimal,
+    /// Sum of all discounts applied across completed orders.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub discount_total: Decimal,
+    /// Net sales revenue collected via cash payments.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub cash_total: Decimal,
+    /// Net sales revenue collected via card payments.
+    /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub card_total: Decimal,
-    /// Daily: 24 hours. Weekly: 7 days. Monthly: every day of the month. Empty buckets have total 0.
+    /// Chronological breakdown of net sales across the period (empty buckets have total `0`).
     pub buckets: Vec<SalesBucket>,
-    pub top_products: Vec<TopProduct>
+    /// Up to 10 highest-selling products ordered by quantity sold, then by revenue.
+    pub top_products: Vec<TopProduct>,
 }
 
+
+/// Internal projection for aggregate order totals queried from the `Orders` table.
 #[derive(sqlx::FromRow)]
 struct Totals {
+    /// Total count of completed orders.
     order_count: i64,
+    /// Sum of net sales after discounts.
     total_sales: Decimal,
+    /// Sum of order discounts.
     discount_total: Decimal,
+    /// Net revenue from cash transactions.
     cash_total: Decimal,
-    card_total: Decimal
+    /// Net revenue from card transactions.
+    card_total: Decimal,
 }
 
+/// Converts a [`sqlx::Error`] into [`AppErrors::FailedToGetDataFromDatabase`].
 fn db_err(e: sqlx::Error) -> AppErrors {
     AppErrors::FailedToGetDataFromDatabase(e.to_string())
 }
 
-/// First day of the period, and the first day AFTER it. `date` can be any day inside the period.
+/// Calculates half-open date bounds `[start, end)` for a given reporting period.
+///
+/// `date` may be any calendar day falling within the target period. Weekly bounds
+/// align to Monday as the first day of the week.
+///
+/// # Arguments
+///
+/// * `range` - Period identifier (`"daily"`, `"weekly"`, `"monthly"`, or `"yearly"`).
+/// * `date` - Anchor date used to determine the enclosing period.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if `range` is unrecognized
+///   or date arithmetic overflows.
 fn bounds(range: &str, date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErrors> {
     let bad = || AppErrors::FailedToGetDataFromDatabase(format!("Unknown sales range: {range}"));
     match range {
@@ -91,6 +143,21 @@ fn bounds(range: &str, date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErr
     }
 }
 
+/// Fetches and aggregates a complete [`SalesSummary`] for the requested period.
+///
+/// Queries completed orders within `[start, end)`, calculates payment splits and
+/// item counts, builds time-series buckets (`hourly`, `daily`, or `monthly`), and
+/// retrieves the top 10 selling products.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool.
+/// * `range` - Reporting period (`"daily"`, `"weekly"`, `"monthly"`, or `"yearly"`).
+/// * `date` - Anchor date identifying which day, week, month, or year to summarize.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if `range` is invalid or any SQL query fails.
 pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<SalesSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
     
@@ -169,7 +236,9 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
     })
 }
 
-/// One bucket per hour (0 to 23) of a single day.
+/// Aggregates net sales into 24 hourly buckets (`0..24`) for a single day.
+///
+/// Hours with no completed orders default to [`Decimal::ZERO`].
 async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
             SELECT CAST(HOUR(order_time) AS SIGNED) AS bucket,
@@ -195,7 +264,10 @@ async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> R
         .collect())
 }
 
-/// One bucket per calendar day of the period. Days with no sales get total 0.
+/// Aggregates net sales into one bucket per calendar day within `[start, end)`.
+///
+/// Uses weekday abbreviations (e.g., `"Mon"`) for `label` when `weekly` is `true`,
+/// and day-of-month numbers (e.g., `"16"`) otherwise. Days without sales default to `0`.
 async fn daily_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate, weekly: bool) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (NaiveDate, Decimal)>("
             SELECT order_date, SUM(total_amount - COALESCE(discount, 0)) AS total
@@ -224,15 +296,37 @@ async fn daily_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate, weekl
     Ok(buckets)
 }
 
+/// Tauri command wrapper to retrieve a sales summary report for a given period.
+///
+/// Requires administrator privileges before delegating to [`fetch_summary`].
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+/// * `range` - Reporting period (`"daily"`, `"weekly"`, `"monthly"`, or `"yearly"`).
+/// * `date` - Anchor date identifying the target period.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if `range` is invalid or any database query fails.
+
 #[tauri::command]
 pub async fn get_sales_summary(pool: State<'_, MySqlPool>, session: State<'_, Session>, range: String, date: NaiveDate) -> Result<SalesSummary, AppErrors> {
     require_admin(&session)?;
     fetch_summary(pool.inner(), &range, date).await
 }
 
+/// Full English month names indexed `0..12` (January to December) for yearly bucket labels.
 const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"];
 
+/// Aggregates net sales into 12 monthly buckets (`1..=12`) for a calendar year.
+///
+/// Uses 3-letter month abbreviations (e.g., `"Jan"`) for `label` and full month-year
+/// strings (e.g., `"January 2026"`) for `full_label`. Months with no completed orders
+/// default to [`Decimal::ZERO`].
 async fn monthly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
             SELECT CAST(MONTH(order_date) AS SIGNED) AS bucket,

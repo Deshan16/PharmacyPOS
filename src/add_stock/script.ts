@@ -1,26 +1,55 @@
+/**
+ * @fileoverview Frontend controller for the stock intake page.
+ * Handles product search modal interactions, input validation, and submitting
+ * new inventory batches to the Tauri backend.
+ */
+
+
 import Decimal from "decimal.js";
 import { invoke } from "@tauri-apps/api/core";
 import { inputFilter, mustGet } from "../utilities";
 import { requireUser } from "../auth";
 
+/**
+ * Product search result returned by the backend when selecting an item to restock.
+ */
 interface StockProductSearch {
+    /** Unique database identifier for the product. */
     prod_id: number,
+    /** Category code of the product (e.g., `"gro"` for grocery or medicine codes). */
     prod_type: string,
+    /** Display or brand name of the product. */
     name: string,
+    /** Active pharmaceutical ingredient or generic name (empty/null for non-medicines). */
     generic_name: string,
+    /** Manufacturer or pharmaceutical company name. */
     company: string,
+    /** Dosage strength (e.g., `"500mg"`). */
     strength: string,
+    /** Dosage form (e.g., `"Tablet"`, `"Syrup"`). */
     form: string
 }
 
+
+/**
+ * Payload sent to the backend when creating a new stock batch.
+ * Numeric fields are formatted as fixed-precision decimal strings.
+ */
 interface NewBatchDetails {
+    /** Target product ID to associate the new batch with. */
     prod_id: number,
+    /** Manufacturer or internal lot/batch code. */
     batch_number: string,
+    /** Initial stock quantity received, formatted to 4 decimal places. */
     quantity: string,
+    /** Unit purchase cost paid to the supplier, formatted to 2 decimal places. */
     unit_bought_price: string,
+    /** Unit retail selling price, formatted to 2 decimal places. */
     unit_sell_price: string,
+    /** Expiration date formatted as `"YYYY-MM-DD"`. */
     expiry_date: string,
 }
+
 
 await requireUser();  // Redirect back to login page. Prevent access by not logged in users.
 
@@ -47,6 +76,10 @@ const today = new Date().toLocaleDateString();
 
 initAddStock();
 
+/**
+ * Initializes all DOM event listeners for the stock intake page, including the
+ * product search modal, input sanitization, date auto-formatting, and form submission.
+ */
 function initAddStock() {
     mustGet<HTMLButtonElement>("#search_product").addEventListener("click", async () => {
         searchWindow.hidden = false;
@@ -115,6 +148,12 @@ function initAddStock() {
     });
 }
 
+/**
+ * Queries matching products from the backend and populates the search results table.
+ * Attaches click handlers to each row to select the product and populate the form header.
+ *
+ * @param text - Search query string entered by the user.
+ */
 async function loadData(text: string): Promise<void> {
     try {
         const products = await getIdForAddStock(text);
@@ -136,12 +175,19 @@ async function loadData(text: string): Promise<void> {
     }
 }
 
+/**
+ * Resets the search modal inputs and hides both the modal window and backdrop overlay.
+ */
 function closeSearchWindow(): void {
     clearSearchWindow();
     searchWindow.hidden = true;
     overlay.hidden = true;
 }
 
+/**
+ * Clears the product search input, hides the clear button and results container,
+ * empties the table body, and returns focus to the search input.
+ */
 function clearSearchWindow(): void {
     searchTextBox.value = '';
     clearTextButton.hidden = true;
@@ -150,6 +196,12 @@ function clearSearchWindow(): void {
     searchTextBox.focus();
 }
 
+/**
+ * Populates a table row element with formatted product metadata cells.
+ *
+ * @param prodTableRow - Target `<tr>` element to insert cells into.
+ * @param prodRow - Product search data object used to populate the row.
+ */
 function tableRowBuilder(prodTableRow: HTMLTableRowElement, prodRow: StockProductSearch): void {
     prodTableRow.insertCell().innerText = String(prodRow.prod_id);
     prodTableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
@@ -160,6 +212,14 @@ function tableRowBuilder(prodTableRow: HTMLTableRowElement, prodRow: StockProduc
     prodTableRow.insertCell().innerText = prodRow.strength ? prodRow.strength : '-';
 }
 
+/**
+ * Validates all stock intake form inputs before submission.
+ *
+ * Checks product selection, batch number, positive numeric quantities/prices,
+ * selling price >= bought price, and valid non-expired `YYYY-MM-DD` date format.
+ *
+ * @returns A user-facing validation error message, or `null` if all inputs are valid.
+ */
 function validate(): string | null {
     if (selectedProductId === null) return "Select a Product first."
     if (batchNumberInput.value.trim() === '') return "Enter the batch number.";
@@ -181,6 +241,12 @@ function validate(): string | null {
     return null
 }
 
+/**
+ * Safely parses a numeric string into a {@link Decimal} instance.
+ *
+ * @param value - Raw string input to parse.
+ * @returns The parsed {@link Decimal}, or `null` if parsing fails.
+ */
 function toDecimal(value: string): Decimal | null {
     try {
         return new Decimal(value);
@@ -189,16 +255,28 @@ function toDecimal(value: string): Decimal | null {
     }
 }
 
+/**
+ * Displays a status or validation message in the form feedback banner.
+ *
+ * @param text - Message content to display.
+ * @param isError - Applies error styling when `true`, or success/info styling when `false`.
+ */
 function showMessage(text: string, isError: boolean): void {
     formMsgBar.textContent = text;
     formMsgBar.classList.toggle("error", isError);
     formMsgBar.hidden = false;
 }
 
+/**
+ * Hides the form status/error feedback banner.
+ */
 function clearMessage(): void {
     formMsgBar.hidden = true;
 }
 
+/**
+ * Resets the stock intake form fields and clears the currently selected product state.
+ */
 function resetFrom(): void {
     form.reset();
     selectedProductId = null;
@@ -207,6 +285,13 @@ function resetFrom(): void {
     productBox.classList.remove("selected");
 }
 
+/**
+ * Verifies that a string strictly matches `"YYYY-MM-DD"` and represents a real calendar date
+ * (e.g., rejects `"2026-02-30"`).
+ *
+ * @param value - Date string to validate.
+ * @returns `true` if `value` is a valid calendar date in `YYYY-MM-DD` format; otherwise `false`.
+ */
 function isValidDate(value: string): boolean {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (!m) return false;
@@ -217,10 +302,25 @@ function isValidDate(value: string): boolean {
 
 // [start]====================================[invoke]======================================================
 
+/**
+ * Invokes the backend `get_product_id_for_stock` command to search products
+ * eligible for restocking.
+ *
+ * @param text - Substring search query matched against product name, generic name, or company.
+ * @returns A promise resolving to an array of matching {@link StockProductSearch} records.
+ * @throws Rejects if the user lacks administrator privileges or the database query fails.
+ */
 function getIdForAddStock(text: string): Promise<StockProductSearch[]> {
 	return invoke<StockProductSearch[]>("get_product_id_for_stock", { text: text });
 }
 
+/**
+ * Invokes the backend `add_new_stock` command to persist a new active batch record.
+ *
+ * @param batchDetails - {@link NewBatchDetails} payload containing pricing, quantity, and expiry metadata.
+ * @returns A promise that resolves once the database transaction commits.
+ * @throws Rejects if the user lacks administrator privileges or the database insertion fails.
+ */
 function addBatchToDatabase(batchDetails: NewBatchDetails): Promise<void> {
 	return invoke("add_new_stock", { batch: batchDetails });
 }
