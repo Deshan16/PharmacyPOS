@@ -35,7 +35,8 @@ export default defineConfig(() => ({
 				expired: resolve(__dirname, "src/expired/page.html"),
 				inventory: resolve(__dirname, "src/inventory/page.html"),
 				add_stock: resolve(__dirname, "src/add_stock/page.html"),
-				sales: resolve(__dirname, "src/sales/page.html")
+				sales: resolve(__dirname, "src/sales/page.html"),
+				add_user: resolve(__dirname, "src/add_user/page.html"),
 			}
 		}
 	}

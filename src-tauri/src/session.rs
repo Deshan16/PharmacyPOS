@@ -6,12 +6,18 @@
 
 use crate::error::AppErrors;
 
-/// Represents the currently authenticated user stored in application session state.
+/// Represents an authenticated user record loaded from the database and stored in session state.
 #[derive(Clone, serde::Serialize, sqlx::FromRow)]
 pub struct CurrentUser {
-    /// Unique username of the logged-in user.
-    pub user_name: String,
-    /// Access role assigned to the user (e.g., `"admin"`, `"staff"`).
+    /// Unique database identifier for the user.
+    pub user_id: i64,
+    /// Unique login username of the user.
+    pub username: String,
+    /// Cryptographically hashed password stored in the database for credential verification.
+    /// Excluded from serialization so password hashes are never exposed to the frontend.
+    #[serde(skip_serializing)]
+    pub password_hash: String,
+    /// Access role assigned to the user (e.g., `"admin"`, `"pharmacist"`).
     pub role: String,
 }
 

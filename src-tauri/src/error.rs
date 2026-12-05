@@ -7,7 +7,7 @@
 //! 2. A generic, safe message string is serialized across the Tauri IPC boundary so internal
 //!    schema details are never exposed to the frontend.
 
-use std::io::Write;
+use std::{io::Write};
 
 /// Appends a timestamped error entry to `log.txt` in the current working directory.
 ///
@@ -40,7 +40,11 @@ pub enum AppErrors {
     /// The authenticated user's role lacks permission for the requested operation.
     #[allow(dead_code)]
     NotAllowed(String),
-    FailedToParseToDecimal
+    
+    FailedToParseToDecimal,
+    
+    #[allow(dead_code)]
+    FailedToHashTheText(String),
 }
 
 impl serde::Serialize for AppErrors {
@@ -58,7 +62,8 @@ impl serde::Serialize for AppErrors {
             AppErrors::FailedToUpdateDatabase(_) => "Failed to update data due to an error",
             AppErrors::NotLoggedIn(_) => "Please log in again",
             AppErrors::NotAllowed(_) => "You don't have permission to do this",
-            AppErrors::FailedToParseToDecimal => "Failed to parse the string -> rust_decimal"
+            AppErrors::FailedToParseToDecimal => "Failed to parse the string -> rust_decimal",
+            AppErrors::FailedToHashTheText(_) => "Failed to get the password.",
         };
         
         serializer.serialize_str(msg)

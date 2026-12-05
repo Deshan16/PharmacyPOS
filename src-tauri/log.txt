@@ -7,3 +7,15 @@ FailedToGetDataFromDatabase("error returned from database: 1146 (42S02): Table '
 ========================[2026-11-30::12:12:20.077130724]========================
 FailedToGetDataFromDatabase("error returned from database: 1054 (42S22): Unknown column 'p.expiry_warning_days' in 'field list'")
 ==========================================================================================
+========================[2026-12-04::22:47:37.698892594]========================
+FailedToGetDataFromDatabase("error returned from database: 1054 (42S22): Unknown column 'user_id' in 'field list'")
+==========================================================================================
+========================[2026-12-04::22:47:53.850169930]========================
+FailedToGetDataFromDatabase("error returned from database: 1054 (42S22): Unknown column 'user_id' in 'field list'")
+==========================================================================================
+========================[2026-12-04::22:49:24.019179581]========================
+FailedToGetDataFromDatabase("error returned from database: 1054 (42S22): Unknown column 'user_name' in 'where clause'")
+==========================================================================================
+========================[2026-12-04::22:50:26.849229181]========================
+FailedToGetDataFromDatabase("encountered unexpected or invalid data: prepared statement expected 1 parameters but 2 parameters were provided (sqlx_mysql::connection::executor:131)")
+==========================================================================================

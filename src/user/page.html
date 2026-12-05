@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+    <title>Users</title>
+</head>
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Users</span></div>
+    </div>
+    
+    <main class="users_page">
+        
+        <!-- add a user -->
+        <form class="user_form" id="user_form" novalidate autocomplete="off">
+            <h2 class="panel_title">Add a user</h2>
+            
+            <label class="field">
+                <span>User name</span>
+                <input type="text" id="user_name" autocomplete="off" spellcheck="false">
+                <small class="field_error" id="err_user_name" hidden></small>
+            </label>
+            
+            <label class="field">
+                <span>Role</span>
+                <select id="role">
+                    <option value="pharmacist" selected>Pharmacist</option>
+                    <option value="admin">Admin</option>
+                </select>
+            </label>
+            
+            <label class="field">
+                <span>Password</span>
+                <div class="password_wrap">
+                    <input type="password" id="password" autocomplete="new-password">
+                    <button type="button" class="toggle_password" id="toggle_password" aria-label="Show password" aria-pressed="false">Show</button>
+                </div>
+                <small class="field_error" id="err_password" hidden></small>
+            </label>
+            
+            <label class="field">
+                <span>Confirm password</span>
+                <input type="password" id="confirm_password" autocomplete="new-password">
+                <small class="field_error" id="err_confirm" hidden></small>
+            </label>
+            
+            <!-- the script adds the class "ok" to each rule as it is met -->
+            <ul class="rules" id="rules">
+                <li data-rule="name">User name: 3 to 32 letters, numbers, . _ or -</li>
+                <li data-rule="length">Password: at least 8 characters</li>
+                <li data-rule="match">Both passwords match</li>
+            </ul>
+            
+            <p class="form_msg" id="form_msg" hidden></p>
+            
+            <button type="submit" class="btn btn_primary" id="submit_user">Add user</button>
+        </form>
+        
+        <!-- existing users (the script fills the rows) -->
+        <section class="users_list">
+            <div class="list_head">
+                <h2 class="panel_title">Existing users</h2>
+                <span class="count_badge" id="user_count">3</span>
+            </div>
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>User name</th>
+                            <th>Role</th>
+                        </tr>
+                    </thead>
+                    <tbody id="users_body">
+                        <!-- sample rows: replaced by the script -->
+                        <tr><td>admin</td><td><span class="role_chip admin">admin</span></td></tr>
+                        <tr><td>ph1</td><td><span class="role_chip">pharmacist</span></td></tr>
+                        <tr><td>ph2</td><td><span class="role_chip">pharmacist</span></td></tr>
+                    </tbody>
+                </table>
+                <p class="empty" id="users_empty" hidden>No users yet.</p>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

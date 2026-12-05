@@ -109,7 +109,8 @@ pub struct OrderInfo {
 pub async fn billing_get_product(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<ProductInfo>, AppErrors> {
     require_login(&session)?;
     let parameter = format!("%{}%", text);
-    let rows = sqlx::query_as::<_, ProductInfo>("
+    
+    sqlx::query_as::<_, ProductInfo>("
             SELECT p.prod_id, p.prod_type, p.name,
                 m.company, m.generic_name, m.form, m.strength,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) <= p.reorder_level AS low_stock,
@@ -126,8 +127,7 @@ pub async fn billing_get_product(pool: State<'_, MySqlPool>, session: State<'_, 
         .bind(&parameter)
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    Ok(rows)
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
 /// Fetches all active inventory batches for a given product ID.
@@ -139,7 +139,8 @@ pub async fn billing_get_product(pool: State<'_, MySqlPool>, session: State<'_, 
 #[tauri::command]
 pub async fn billing_get_batches(pool: State<'_, MySqlPool>, session: State<'_, Session>, prod_id: i32) -> Result<Vec<BatchInfo>, AppErrors> {
     require_login(&session)?;
-    let rows = sqlx::query_as::<_, BatchInfo>("
+    
+    sqlx::query_as::<_, BatchInfo>("
             SELECT b.batch_id, b.batch_number, b.unit_sell_price, b.expiry_date, b.current_stock,
                 b.expiry_date >= CURDATE() AND b.current_stock > 0 AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL p.expiry_warning_days DAY) AS in_expiry_period,
                 DATEDIFF(b.expiry_date, CURDATE()) AS remaining
@@ -150,8 +151,7 @@ pub async fn billing_get_batches(pool: State<'_, MySqlPool>, session: State<'_, 
         .bind(prod_id)
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    Ok(rows)
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
 /// Atomically records a new order and deducts purchased quantities from batch stock.

@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "ph_t_3",
+        "title": "Pharmacy POS",
         "width": 800,
         "height": 600
       }

@@ -91,6 +91,20 @@ pub async fn get_product_id_for_stock(pool: State<'_, MySqlPool>, session: State
     Ok(ids)
 }
 
+/// Inserts a new active stock batch into the database for an existing product.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+/// * `batch` - [`BatchDetails`] payload containing pricing, quantity, and expiration details.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToUpdateDatabase`] if the transaction fails or the insert query errors.
 #[tauri::command]
 pub async fn add_new_stock(pool: State<'_, MySqlPool>, session: State<'_, Session>, batch: BatchDetails) -> Result<(), AppErrors> {
     require_admin(&session)?;

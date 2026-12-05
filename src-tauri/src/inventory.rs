@@ -115,7 +115,7 @@ pub struct UnitPriceChangeData {
 pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<ProductRow>, AppErrors> {
     require_login(&session)?;
     let parameter = format!("%{}%", text);
-    let rows = sqlx::query_as::<_, ProductRow>("
+    sqlx::query_as::<_, ProductRow>("
             SELECT p.prod_id, p.prod_type, p.name, p.reorder_level, p.expiry_warning_days,
                 m.company, m.generic_name, m.strength, m.form,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) AS stock,
@@ -134,8 +134,7 @@ pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_
         .bind(&parameter)
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    Ok(rows)
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
 /// Retrieves all active batches associated with a specific product ID.
@@ -156,7 +155,7 @@ pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_
 #[tauri::command]
 pub async fn inventory_get_batches(pool: State<'_, MySqlPool>, session: State<'_, Session>, prod_id: i64) -> Result<Vec<BatchRow>, AppErrors> {
     require_login(&session)?;
-    let rows = sqlx::query_as::<_, BatchRow>("
+    sqlx::query_as::<_, BatchRow>("
             SELECT b.batch_id, b.batch_number, b.unit_bought_price, b.unit_sell_price, b.expiry_date, b.current_stock,
                 b.expiry_date >= CURDATE() AND b.current_stock > 0 AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL p.expiry_warning_days DAY) AS in_expiry_period,
                 DATEDIFF(b.expiry_date, CURDATE()) AS remaining
@@ -167,8 +166,7 @@ pub async fn inventory_get_batches(pool: State<'_, MySqlPool>, session: State<'_
         .bind(prod_id)
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    Ok(rows)
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
 /// Updates the minimum stock reorder level for a product.

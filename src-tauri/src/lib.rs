@@ -34,6 +34,8 @@ pub fn run() {
             auth::login,
             auth::get_current_user,
             auth::logout,
+            auth::add_user,
+            auth::get_all_users,
             billing::billing_get_product,
             billing::billing_get_batches,
             billing::add_order,

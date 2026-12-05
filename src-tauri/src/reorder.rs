@@ -64,7 +64,8 @@ pub struct ReorderItem {
 pub async fn generate_reorder_list(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String) -> Result<Vec<ReorderItem>, AppErrors> {
     require_login(&session)?;
     let parameter = format!("%{}%", text);
-    let rows = sqlx::query_as::<_, ReorderItem>("
+    
+    sqlx::query_as::<_, ReorderItem>("
             SELECT p.prod_id, p.prod_type, p.name, p.reorder_level,
                 m.company, m.generic_name,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) AS stock,
@@ -81,6 +82,5 @@ pub async fn generate_reorder_list(pool: State<'_, MySqlPool>, session: State<'_
         .bind(&parameter)
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    Ok(rows)
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }

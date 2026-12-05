@@ -12,7 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
  */
 export interface CurrentUser {
     /** Unique username of the signed-in user. */
-    user_name: string,
+    username: string,
     /** Assigned authorization role determining access permissions. */
     role: "admin" | "pharmacist",
 }
