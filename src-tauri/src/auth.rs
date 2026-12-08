@@ -10,35 +10,36 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use sqlx::MySqlPool;
 use tauri::State;
 
+/// Payload received from the frontend when creating a new user account.
 #[derive(serde::Deserialize)]
 pub struct NewUser {
+    /// Unique login username for the new account.
     pub username: String,
+    /// Plaintext password to be hashed with Argon2 before database storage.
     pub password: String,
-    pub role: String
+    /// Access role assigned to the user (e.g., `"admin"`, `"pharmacist"`).
+    pub role: String,
 }
 
-/// Authenticates a user against the database and initializes a session.
+/// Authenticates a user against the database using Argon2 password verification and initializes a session.
 ///
-/// Queries the `Users` table for matching credentials.
+/// Queries the `Users` table by `username`, verifies `password` against the stored
+/// `password_hash`, and stores the authenticated [`CurrentUser`] in managed [`Session`] state.
 ///
-/// On success, store authenticated [`CurrentUser`] in the managed [`Session`] state and return it to the frontend.
+/// # Arguments
 ///
-/// # Frontend Invocation
-///
-/// Expects `username` and `password` arguments via `invoke("login", { username, password })`
-///
-/// # Returns
-///
-/// * `Ok(Some(CurrentUser))` - Credentials matched abd the session was updated.
-/// * `Ok(None) - No users matched the provided credentials. session remains unchanged.
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user [`Session`] state updated upon valid authentication.
+/// * `username` - Login username submitted from the frontend.
+/// * `password` - Plaintext password to verify against the stored Argon2 hash.
 ///
 /// # Errors
 ///
-/// Returns [`AppErrors::FailedToGetDataFromDatabase`] if MySQL query fails or a database connection cannot be acquired from the pool.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if the MySQL query fails.
 ///
 /// # Panics
 ///
-/// Panics if the [`Session`] mutex is poisoned.
+/// * Panics if the [`Session`] mutex is poisoned.
 #[tauri::command]
 pub async fn login(pool: State<'_, MySqlPool>, session: State<'_, Session>, username: String, password: String) -> Result<Option<CurrentUser>, AppErrors> {
     let user = sqlx::query_as::<_, CurrentUser>("
@@ -49,13 +50,12 @@ pub async fn login(pool: State<'_, MySqlPool>, session: State<'_, Session>, user
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     
-    if let Some(u) = &user {
-        if verify_password(&password, &u.password_hash) {
-            *session.0.lock().unwrap() = Some(u.clone());
-        }
+    if let Some(u) = user && verify_password(&password, &u.password_hash) {
+        *session.0.lock().unwrap() = Some(u.clone());
+        return Ok(Some(u));
     }
     
-    Ok(user)
+    Ok(None)
 }
 
 /// Retrieves the currently authenticated user from the active session.
@@ -83,6 +83,15 @@ pub fn logout(session: State<'_, Session>) {
     *session.0.lock().unwrap() = None;
 }
 
+/// Hashes a plaintext password into a PHC-formatted Argon2 hash string.
+///
+/// # Arguments
+///
+/// * `password` - Plaintext password string to hash.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::FailedToHashTheText`] if Argon2 password hashing fails.
 fn hash_password(password: &String) -> Result<String, AppErrors> {
     match Argon2::default().hash_password(password.as_bytes()) {
         Ok(hash) => Ok(hash.to_string()),
@@ -90,6 +99,14 @@ fn hash_password(password: &String) -> Result<String, AppErrors> {
     }
 }
 
+/// Verifies a plaintext password against a PHC-formatted Argon2 hash string.
+///
+/// Returns `false` if `password_hash` is malformed or does not match `password_text`.
+///
+/// # Arguments
+///
+/// * `password_text` - Plaintext password candidate to check.
+/// * `password_hash` - Stored Argon2 hash string loaded from the database.
 fn verify_password(password_text: &String, password_hash: &String) -> bool {
     let Ok(parsed_hash) = PasswordHash::new(password_hash) else {
         return false;
@@ -98,6 +115,22 @@ fn verify_password(password_text: &String, password_hash: &String) -> bool {
     Argon2::default().verify_password(password_text.as_bytes(), &parsed_hash).is_ok()
 }
 
+/// Creates a new user account in the database with an Argon2-hashed password.
+///
+/// Requires administrator privileges. Executes within a database transaction.
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+/// * `user` - [`NewUser`] payload containing username, plaintext password, and role.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToHashTheText`] if password hashing fails.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if acquiring a transaction fails.
+/// * Returns [`AppErrors::FailedToUpdateDatabase`] if inserting the user or committing the transaction fails.
 #[tauri::command]
 pub async fn add_user(pool: State<'_, MySqlPool>, session: State<'_, Session>, user: NewUser) -> Result<(), AppErrors> {
     require_admin(&session)?;
@@ -120,6 +153,20 @@ pub async fn add_user(pool: State<'_, MySqlPool>, session: State<'_, Session>, u
     Ok(())
 }
 
+/// Retrieves all registered user accounts from the database.
+///
+/// Requires administrator privileges. Note that `password_hash` is omitted from
+/// frontend serialization via `#[serde(skip_serializing)]` on [`CurrentUser`].
+///
+/// # Arguments
+///
+/// * `pool` - Shared MySQL connection pool managed by Tauri state.
+/// * `session` - Current user session state used to verify admin privileges.
+///
+/// # Errors
+///
+/// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if the SQL query fails.
 #[tauri::command]
 pub async fn get_all_users(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<CurrentUser>, AppErrors> {
     require_admin(&session)?;

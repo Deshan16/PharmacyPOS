@@ -80,6 +80,15 @@ pub struct SalesSummary {
     /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub card_total: Decimal,
+     /// Net sales revenue collected via QR payments.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub qr_total: Decimal,
+    /// Sum of expenses recorded in the period (paid from cash).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub expenses_total: Decimal,
+    /// Cash left in the drawer: `cash_total - expenses_total` (can be negative).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cash_in_hand: Decimal,
     /// Chronological breakdown of net sales across the period (empty buckets have total `0`).
     pub buckets: Vec<SalesBucket>,
     /// Up to 10 highest-selling products ordered by quantity sold, then by revenue.
@@ -100,6 +109,8 @@ struct Totals {
     cash_total: Decimal,
     /// Net revenue from card transactions.
     card_total: Decimal,
+    /// Net revenue from QR transactions.
+    qr_total: Decimal,
 }
 
 /// Converts a [`sqlx::Error`] into [`AppErrors::FailedToGetDataFromDatabase`].
@@ -167,7 +178,8 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
                 COALESCE(SUM(total_amount - COALESCE(discount, 0)), 0) AS total_sales,
                 COALESCE(SUM(COALESCE(discount, 0)), 0) AS discount_total,
                 COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount - COALESCE(discount, 0) END), 0) AS cash_total,
-                COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount - COALESCE(discount, 0) END), 0) AS card_total
+                COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount - COALESCE(discount, 0) END), 0) AS card_total,
+                COALESCE(SUM(CASE WHEN payment_method = 'qr' THEN total_amount - COALESCE(discount, 0) END), 0) AS qr_total
             FROM Orders
             WHERE order_date >= ? AND order_date < ? AND order_status = ?;
         ")
@@ -187,6 +199,17 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         .bind(start)
         .bind(end)
         .bind(COMPLETE)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
+    
+    let expenses_total = sqlx::query_scalar::<_, Decimal>("
+            SELECT COALESCE(SUM(price), 0)
+            FROM Expens
+            WHERE exp_date >= ? AND exp_date < ?;
+        ")
+        .bind(start)
+        .bind(end)
         .fetch_one(pool)
         .await
         .map_err(db_err)?;
@@ -231,6 +254,9 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         discount_total: totals.discount_total,
         cash_total: totals.cash_total,
         card_total: totals.card_total,
+        qr_total: totals.qr_total,
+        expenses_total,
+        cash_in_hand: totals.cash_total - expenses_total,
         buckets,
         top_products
     })

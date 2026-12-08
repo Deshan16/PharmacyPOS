@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 
-export type PaymentMethod = "cash" | "card";
+export type PaymentMethod = "cash" | "card" | "qr";
 export type DiscountType = "amount" | "percent";
 
 export interface CheckoutInput {
@@ -48,7 +48,7 @@ export function calculateCheckout(input: CheckoutInput): CheckoutResult {
             calculateDiscount(subtotal, input.discountType, input.discountText) : new Decimal(0);
     const payable = subtotal.minus(discount);
     
-    if (method === "card") {
+    if (method === "card" || method === "qr") {
         return { discount, payable, paid: null, change: null, paidStatus: "not_needed", canComplete: subtotal.gt(0) };
     }
     

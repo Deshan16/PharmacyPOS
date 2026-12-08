@@ -63,6 +63,12 @@ export interface SalesSummary {
     buckets: SalesBucket[],
     /** Up to 10 highest-selling products ordered by quantity sold, then by revenue. */
     top_products: TopProduct[],
+    /** Net sales revenue collected via QR payments, serialized as a decimal string. */
+    qr_total: string,
+    /** Total expenses recorded in the period, serialized as a decimal string. */
+    expenses_total: string,
+    /** Cash sales minus expenses (may be negative), serialized as a decimal string. */
+    cash_in_hand: string,
 }
 
 /**

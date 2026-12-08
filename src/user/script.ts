@@ -1,13 +1,29 @@
+/**
+ * @fileoverview Frontend controller for the administrator user-management page.
+ * Handles admin-only access verification, live credential validation against
+ * backend constraints, new user creation, and rendering the registered users table.
+ */
+
+
 import { invoke } from "@tauri-apps/api/core";
 import { CurrentUser, isAdmin, requireUser } from "../auth";
 import { mustGet } from "../utilities";
 
+
+/**
+ * Supported user authorization roles in the application.
+ */
 type Role = "admin" | "pharmacist";
 
-/** Same shape the Rust `add_user` command receives. */
+/**
+ * Payload sent to the backend `add_user` command when registering a new user account.
+ */
 interface NewUser {
+    /** Unique login username (3–32 characters: letters, numbers, `.`, `_`, or `-`). */
     username: string,
+    /** Plaintext password (8–128 characters, must differ from `username`). */
     password: string,
+    /** Authorization role assigned to the new account. */
     role: Role,
 }
 
@@ -47,10 +63,23 @@ let saving = false;
 
 /* ---------- backend ---------- */
 
+/**
+ * Invokes the backend `add_user` command to create a new user account.
+ *
+ * @param newUser - {@link NewUser} payload containing validated username, password, and role.
+ * @returns A promise that resolves once the user is persisted in the database.
+ * @throws Rejects if the caller is not an admin, the username is taken, or the database update fails.
+ */
 function addUser(newUser: NewUser): Promise<void> {
     return invoke("add_user", { user: newUser });
 }
 
+/**
+ * Invokes the backend `get_all_users` command to retrieve all registered user accounts.
+ *
+ * @returns A promise resolving to an array of {@link CurrentUser} records.
+ * @throws Rejects if the caller is not an admin or the database query fails.
+ */
 function listUsers(): Promise<CurrentUser[]> {
     return invoke<CurrentUser[]>("get_all_users");
 }
@@ -58,15 +87,35 @@ function listUsers(): Promise<CurrentUser[]> {
 
 /* ---------- validation (the same rules as users.rs) ---------- */
 
-/** Length in characters, like Rust's `chars().count()` (an emoji counts as 1, not 2). */
+/**
+ * Counts Unicode code points in `text`, matching Rust's `str::chars().count()`
+ * so multi-byte characters (such as emojis) count as a single character.
+ *
+ * @param text - String whose Unicode character length should be measured.
+ * @returns Number of Unicode code points in `text`.
+ */
 const length = (text: string): number => Array.from(text).length;
 
+/**
+ * Validates a proposed username against length (`NAME_MIN`..=`NAME_MAX`) and allowed-character rules.
+ *
+ * @param name - Trimmed username candidate to validate.
+ * @returns A validation error message, or `null` if `name` is valid.
+ */
 function nameProblem(name: string): string | null {
     if (length(name) < NAME_MIN || length(name) > NAME_MAX) return `User name must be ${NAME_MIN} to ${NAME_MAX} characters`;
     if (!NAME_PATTERN.test(name)) return "User name can only have letters, numbers, . _ and -";
     return null;
 }
 
+/**
+ * Validates a proposed password against length constraints (`PASSWORD_MIN`..=`PASSWORD_MAX`)
+ * and ensures it does not match the username (case-insensitively).
+ *
+ * @param password - Raw password candidate to validate.
+ * @param name - Trimmed username used to prevent identical username/password pairs.
+ * @returns A validation error message, or `null` if `password` is valid.
+ */
 function passwordProblem(password: string, name: string): string | null {
     if (length(password) < PASSWORD_MIN) return `Password must be at least ${PASSWORD_MIN} characters`;
     if (length(password) > PASSWORD_MAX) return `Password can be at most ${PASSWORD_MAX} characters`;
@@ -74,18 +123,34 @@ function passwordProblem(password: string, name: string): string | null {
     return null;
 }
 
+/**
+ * Verifies that the confirmation password matches the primary password input.
+ *
+ * @param password - Primary password value.
+ * @param confirm - Confirmation password value.
+ * @returns `"Passwords do not match"` if they differ, or `null` if they match.
+ */
 function confirmProblem(password: string, confirm: string): string | null {
     return password === confirm ? null : "Passwords do not match";
 }
 
-/** Show (or clear) the red text and border of one field. */
+/**
+ * Displays or clears an inline validation error message and `.invalid` styling for a form field.
+ *
+ * @param input - Target `<input>` element to toggle invalid styling on.
+ * @param errorEl - Element displaying the field's error text.
+ * @param message - Error message to show, or `null` to hide and clear the error.
+ */
 function setFieldError(input: HTMLInputElement, errorEl: HTMLElement, message: string | null): void {
     errorEl.hidden = message === null;
     errorEl.textContent = message ?? "";
     input.classList.toggle("invalid", message !== null);
 }
 
-/** Tick the rules list while the admin types. */
+/**
+ * Evaluates live input values and toggles the `.ok` class on checklist items in `#rules`
+ * (`name`, `length`, and `match`) as the admin types.
+ */
 function updateRules(): void {
     const name = nameInput.value.trim();
     const ruleState: Record<string, boolean> = {
@@ -99,8 +164,10 @@ function updateRules(): void {
 }
 
 /**
- *  Check the whole form and show every problem.
- * @returns the clean values to send, or null when something is wrong.
+ * Validates all user creation form fields, displays any field-level error messages,
+ * and focuses the first invalid input.
+ *
+ * @returns A sanitized {@link NewUser} payload if all fields pass validation, or `null` otherwise.
  */
 function validateForm(): NewUser | null {
     const name = nameInput.value.trim();
@@ -124,17 +191,28 @@ function validateForm(): NewUser | null {
 
 
 /* ---------- messages ---------- */
-
+/**
+ * Displays a status or error banner message above/below the user form.
+ *
+ * @param text - Message content to display.
+ * @param isError - Applies error styling when `true`, or success styling when `false`.
+ */
 function showMessage(text: string, isError: boolean): void {
     formMessage.textContent = text;
     formMessage.classList.toggle("error", isError);
     formMessage.hidden = false;
 }
 
+/**
+ * Hides the form status/error banner message.
+ */
 function clearMessage(): void {
     formMessage.hidden = true;
 }
 
+/**
+ * Clears inline validation errors and `.invalid` styling across all user form inputs.
+ */
 function clearFieldErrors(): void {
     setFieldError(nameInput, errors.name, null);
     setFieldError(passwordInput, errors.password, null);
@@ -143,7 +221,10 @@ function clearFieldErrors(): void {
 
 
 /* ---------- users list ---------- */
-
+/**
+ * Fetches all registered users from the backend, updates the user count badge,
+ * toggles the empty-state message, and renders each user with a role badge into `#users_body`.
+ */
 async function loadUsers(): Promise<void> {
     try {
         const users = await listUsers();

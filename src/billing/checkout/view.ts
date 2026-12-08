@@ -71,10 +71,11 @@ function readInput(): CheckoutInput {
 
 function renderCheckout(): CheckoutResult {
     const isCard = paymentMethod.value === "card";
+    const qr = paymentMethod.value === "qr";
     
-    amountInput.disabled = isCard;
-    discountToggle.disabled = isCard;
-    if (isCard) {
+    amountInput.disabled = isCard || qr;
+    discountToggle.disabled = isCard || qr;
+    if (isCard || qr) {
         amountInput.value = '';
         discountToggle.checked = false;
         discountInput.value = '';

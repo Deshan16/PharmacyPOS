@@ -43,8 +43,12 @@ pub enum AppErrors {
     
     FailedToParseToDecimal,
     
+    /// Argon2 Failed to hash the given text.
     #[allow(dead_code)]
     FailedToHashTheText(String),
+    
+    #[allow(dead_code)]
+    InvalidInput(String)
 }
 
 impl serde::Serialize for AppErrors {
@@ -64,6 +68,7 @@ impl serde::Serialize for AppErrors {
             AppErrors::NotAllowed(_) => "You don't have permission to do this",
             AppErrors::FailedToParseToDecimal => "Failed to parse the string -> rust_decimal",
             AppErrors::FailedToHashTheText(_) => "Failed to get the password.",
+            AppErrors::InvalidInput(_) => "Invalid Inputs were send as Payload",
         };
         
         serializer.serialize_str(msg)

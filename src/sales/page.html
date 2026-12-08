@@ -68,15 +68,28 @@
                 </div>
             </div>
             
-            <div class="panel">
-                <h2 class="panel_title">Payment methods</h2>
-                <div class="split_row">
-                    <div class="split_head"><span>Cash</span><span id="cash_total">Rs. 58,300.00</span></div>
-                    <div class="split_track"><div class="split_fill" id="cash_bar" style="--w: 72%"></div></div>
+            <div class="side">
+                <div class="panel">
+                    <h2 class="panel_title">Payment methods</h2>
+                    <div class="split_row">
+                        <div class="split_head"><span>Cash</span><span id="cash_total">Rs. 58,300.00</span></div>
+                        <div class="split_track"><div class="split_fill" id="cash_bar" style="--w: 60%"></div></div>
+                    </div>
+                    <div class="split_row">
+                        <div class="split_head"><span>Card</span><span id="card_total">Rs. 22,700.00</span></div>
+                        <div class="split_track"><div class="split_fill alt" id="card_bar" style="--w: 25%"></div></div>
+                    </div>
+                    <div class="split_row">
+                        <div class="split_head"><span>QR</span><span id="qr_total">Rs. 10,000.00</span></div>
+                        <div class="split_track"><div class="split_fill qr" id="qr_bar" style="--w: 15%"></div></div>
+                    </div>
                 </div>
-                <div class="split_row">
-                    <div class="split_head"><span>Card</span><span id="card_total">Rs. 22,700.00</span></div>
-                    <div class="split_track"><div class="split_fill alt" id="card_bar" style="--w: 28%"></div></div>
+
+                <div class="panel">
+                    <h2 class="panel_title">Cash drawer</h2>
+                    <div class="drawer_row"><span>Cash sales</span><span id="drawer_cash">Rs. 0.00</span></div>
+                    <div class="drawer_row"><span>Expenses</span><span id="expenses_total">Rs. 0.00</span></div>
+                    <div class="drawer_row drawer_net"><span>Cash in hand</span><span id="cash_in_hand">Rs. 0.00</span></div>
                 </div>
             </div>
         </section>

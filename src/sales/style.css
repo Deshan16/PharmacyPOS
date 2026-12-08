@@ -238,3 +238,23 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .chart::-webkit-scrollbar { height: 8px; }
 .chart::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 .chart.scrollable .bar { flex: 0 0 40px; }
+
+/* ---------- right column (payment split + cash drawer) ---------- */
+.side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.split_fill.qr { background: var(--expiring-edge); }       /* third series colour */
+
+/* ---------- cash drawer ---------- */
+.drawer_row {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+}
+.drawer_row span:first-child { color: var(--muted); }
+.drawer_net {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-weight: 600;
+    font-size: 16px;
+}
+.drawer_net span:first-child { color: var(--text); }
+.drawer_net.negative span:last-child { color: var(--danger); }   /* expenses were more than cash sales */

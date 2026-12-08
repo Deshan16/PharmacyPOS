@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ph_t_3",
+  "productName": "ph-t-3",
   "version": "0.1.0",
-  "identifier": "com.deshan.ph_t_3",
+  "identifier": "com.deshan.ph-t-3",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

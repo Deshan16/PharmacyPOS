@@ -8,6 +8,7 @@ mod reorder;
 mod sales;
 mod session;
 mod utility;
+mod expenses;
 use sqlx::mysql::MySqlPoolOptions;
 use tauri::Manager;
 
@@ -50,6 +51,9 @@ pub fn run() {
             reorder::generate_reorder_list,
             expired::generate_expired_list,
             sales::get_sales_summary,
+            expenses::add_expense,
+            expenses::list_expenses,
+            expenses::delete_expense
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

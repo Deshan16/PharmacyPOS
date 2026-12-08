@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+    <title>Expenses</title>
+</head>
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Expenses</span></div>
+    </div>
+    
+    <main class="expenses_page">
+        
+        <!-- add an expense (always recorded for today) -->
+        <form class="expense_form" id="expense_form" novalidate autocomplete="off">
+            <h2 class="panel_title">Add an expense</h2>
+            <p class="today_hint" id="today_hint">Recorded for today</p>
+            
+            <label class="field">
+                <span>What was it for</span>
+                <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Printer paper" autocomplete="off">
+                <small class="field_error" id="err_name" hidden></small>
+            </label>
+            
+            <label class="field">
+                <span>Amount</span>
+                <div class="amount_wrap">
+                    <input type="text" id="exp_price" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                </div>
+                <small class="field_error" id="err_price" hidden></small>
+            </label>
+            
+            <label class="field">
+                <span>Note <em>(optional)</em></span>
+                <textarea id="exp_note" rows="3" maxlength="2000" placeholder="Shop, bill number, who bought it..."></textarea>
+                <small class="char_count" id="note_count">0 / 2000</small>
+            </label>
+            
+            <p class="form_msg" id="form_msg" hidden></p>
+            
+            <button type="submit" class="btn btn_primary" id="submit_expense">Add expense</button>
+        </form>
+        
+        <!-- the expenses of one day -->
+        <section class="day_panel">
+            <div class="day_head">
+                <h2 class="panel_title">Expenses</h2>
+                <div class="day_nav">
+                    <button type="button" class="icon_btn" id="day_prev" aria-label="Previous day">‹</button>
+                    <span id="day_label">3 Dec 2026</span>
+                    <button type="button" class="icon_btn" id="day_next" aria-label="Next day" disabled>›</button>
+                </div>
+            </div>
+            
+            <div class="total_card">
+                <div>
+                    <span class="stat_label">Total spent</span>
+                    <span class="stat_value" id="total_spent">Rs. 0.00</span>
+                </div>
+                <span class="count_badge" id="expense_count">0 expenses</span>
+            </div>
+            
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Item</th>
+                            <!-- <th>By</th> -->
+                            <th class="num">Amount</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="expenses_body">
+                        <!-- sample rows: replaced by the script -->
+                        <tr>
+                            <td>16:00</td>
+                            <td><span class="item_name">Cake</span><span class="item_note">birthday</span></td>
+                            <td class="num">Rs. 300.00</td>
+                            <td><button type="button" class="delete_btn" aria-label="Remove expense">✕</button></td>
+                        </tr>
+                        <tr>
+                            <td>09:15</td>
+                            <td><span class="item_name">Tea and sugar</span><span class="item_note">for the staff room</span></td>
+                            <td class="num">Rs. 1,250.50</td>
+                            <td><button type="button" class="delete_btn" aria-label="Remove expense">✕</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

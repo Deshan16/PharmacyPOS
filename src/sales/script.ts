@@ -34,6 +34,13 @@ const cardBar = mustGet<HTMLDivElement>("#card_bar");
 const topProducts = mustGet<HTMLTableSectionElement>("#top_products");
 const emptyMessage = mustGet<HTMLParagraphElement>("#empty");
 
+const qrTotal = mustGet<HTMLSpanElement>("#qr_total");
+const qrBar = mustGet<HTMLDivElement>("#qr_bar");
+const drawerCash = mustGet<HTMLSpanElement>("#drawer_cash");
+const expensesTotal = mustGet<HTMLSpanElement>("#expenses_total");
+const cashInHand = mustGet<HTMLSpanElement>("#cash_in_hand");
+const drawerNet = mustGet<HTMLDivElement>(".drawer_net");
+
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let range: SalesRange = "daily";
@@ -103,7 +110,8 @@ function render(summary: SalesSummary): void {
     
     chartTitle.textContent = range === "daily" ? "Sales by hour" : range === "yearly" ? "Sales by month" : "Sales by day";
     renderChart(summary.buckets);
-    renderSplit(new Decimal(summary.cash_total), new Decimal(summary.card_total));
+    renderSplit(new Decimal(summary.cash_total), new Decimal(summary.card_total), new Decimal(summary.qr_total));
+    renderDrawer(summary);
     renderTopProducts(summary);
 }
 
@@ -161,18 +169,35 @@ function renderChart(buckets: SalesBucket[]): void {
 }
 
 /**
- * Updates the cash vs. card revenue totals and animates their proportional progress bar widths.
+ * Updates the cash / card / QR revenue totals and animates their proportional bar widths.
  *
  * @param cash - Net revenue collected via cash payments.
  * @param card - Net revenue collected via card payments.
+ * @param qr - Net revenue collected via QR payments.
  */
-function renderSplit(cash: Decimal, card: Decimal): void {
-    const total = cash.plus(card);
+function renderSplit(cash: Decimal, card: Decimal, qr: Decimal): void {
+    const total = cash.plus(card).plus(qr);
     const percent = (part: Decimal) => (total.isZero() ? "0" : part.div(total).times(100).toFixed(1));
     cashTotal.textContent = formatMoney(cash);
     cardTotal.textContent = formatMoney(card);
-    cashBar.style.setProperty("--w", `${percent(cash)}%`);     // the bars stay on the page, so the CSS animates the change
+    qrTotal.textContent = formatMoney(qr);
+    cashBar.style.setProperty("--w", `${percent(cash)}%`);
     cardBar.style.setProperty("--w", `${percent(card)}%`);
+    qrBar.style.setProperty("--w", `${percent(qr)}%`);
+}
+
+/**
+ * Shows the cash drawer: cash sales, expenses paid from cash, and what is left (cash sales - expenses).
+ * The "Cash in hand" value turns red when it is negative.
+ *
+ * @param summary - Sales summary containing `cash_total`, `expenses_total` and `cash_in_hand`.
+ */
+function renderDrawer(summary: SalesSummary): void {
+    const net = new Decimal(summary.cash_in_hand);
+    animateNumber(drawerCash, new Decimal(summary.cash_total), formatMoney);
+    animateNumber(expensesTotal, new Decimal(summary.expenses_total), formatMoney);
+    animateNumber(cashInHand, net, formatMoney);
+    drawerNet.classList.toggle("negative", net.isNegative());
 }
 
 /**
