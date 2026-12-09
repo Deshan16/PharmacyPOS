@@ -99,6 +99,11 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
         if (isNaN(parsedValue) || parsedValue <= 0.0 || input.value.trim() === '') input.value = '1';
         
         const quantity = new Decimal(input.value);
+        if (quantity.greaterThan(new Decimal(batchRow.current_stock))) {
+            input.focus();
+            input.select();
+            return
+        }
         totalCell.innerText = `${quantity.times(new Decimal(batchRow.unit_sell_price)).toFixed(2)}`;
         input.disabled = true;
         cart.updateQuantity(batchRow.batch_id, input.value);

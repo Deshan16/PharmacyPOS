@@ -89,6 +89,7 @@ function renderCheckout(): CheckoutResult {
     discountDisplay.innerText = formatMoney(result.discount);
     totalLabel.innerText = formatMoney(result.payable);
     changeLabel.innerText = changeText(result);
+    changeLabel.classList.toggle("payment-error", result.paidStatus === "too_low");
     nextCustomerButton.disabled = saving || !result.canComplete;
     
     return result;

@@ -1,110 +1,65 @@
-/* =====================================================================
-   inventory/style.css: inventory page only. Link after ../main.css.
-   ===================================================================== */
+/* inventory/style.css : inventory page only */
 
-
-/* ---------- inventory table ---------- */
 .inventory_display {
     flex: 1;
     overflow: auto;
-    margin: 8px 20px 20px;
+    margin: 8px 24px 16px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-lg);
     background: var(--surface);
+    box-shadow: var(--shadow-card);
 }
 
-#invn_table input[type="text"], .batch_window input[type="text"] {
-    width: 72px;
-    padding: 4px 8px;
-    background: var(--bg);
+#invn_table input[type="text"],
+.batch_window input[type="text"] {
+    width: 76px;
+    height: 32px;
+    padding: 0 10px;
+    background: rgba(5,6,10,0.6);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
     outline: none;
     text-align: right;
+    font: inherit;
 }
-#invn_table input[type="text"]:focus { border-color: var(--accent); }
+#invn_table input[type="text"]:focus,
+.batch_window input[type="text"]:focus { border-color: var(--accent); box-shadow: var(--ring); }
 
-#invn_table,
-#batch_table { width: 100%; }
-
+#invn_table, #batch_table { width: 100%; }
 #invn_table th { cursor: default; }
 #invn_table td { cursor: pointer; }
 
-td.danger {
-    color: var(--danger);
-}
+td.danger { color: var(--danger); font-weight: 700; }
 
-#invn_table tbody tr:hover { background: var(--surface-2); }
-
-/* ---------- batch window (frame comes from main.css) ---------- */
-.batch_window {
-    width: min(800px, 90vw);
-    max-height: 70vh;
-    overflow: auto;
-}
-
-.row_menu_btn {
-    background: none;
-    border: none;
-    color: var(--muted);
-    font-size: 18px;
-    line-height: 1;
-    padding: 4px 8px;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: color 0.15s, background 0.15s;
-}
-
-.row_menu_btn:hover { color: var(--text); background: var(--surface-2); }
-.row_menu_btn:focus-visible { outline: 1px solid var(--accent); }
-
-.row_menu {
-    position: fixed;          /* escapes the table's overflow clipping */
-    z-index: 50;              /* below overlay (100) and the windows (101) */
-    min-width: 150px;
-    padding: 4px;
-    display: flex;
-    flex-direction: column;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-}
-.row_menu_item {
-    padding: 8px 12px;
-    background: none;
-    border: none;
-    border-radius: 6px;
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background 0.15s;
-}
-.row_menu_item:hover,
-.row_menu_item:focus-visible { background: var(--surface-2); outline: none; }
+/* ---------- batch window ---------- */
+.batch_window { width: min(860px, 90vw); max-height: 72vh; overflow: auto; }
+#batch_menu { z-index: 102; }
 
 /* ---------- summary bar ---------- */
 .summary_bar {
     display: flex;
     align-items: center;
-    gap: 24px;
-    flex-shrink: 0;               /* body is a flex column, don't let it get squashed */
-    margin: 0 20px 20px;
-    padding: 10px 16px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    gap: 28px;
+    flex-shrink: 0;
+    margin: 0 24px 24px;
+    padding: 14px 22px;
+    background: linear-gradient(135deg, rgba(30,33,50,0.9), rgba(17,19,27,0.9));
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
     color: var(--muted);
     font-size: 13px;
     cursor: default;
 }
-.summary_item strong { color: var(--text); font-weight: 600; }
-.summary_total { margin-left: auto; font-size: 1.2rem; }          /* pushes the total to the right */
-.summary_total strong { color: var(--accent); font-size: 1.3rem; }
-
-#batch_menu { z-index: 102; }
-
-.row_menu_danger { color: var(--critical-edge); }
-.row_menu_danger:hover { background: var(--critical-fill); }
+.summary_item strong { color: var(--text); font-weight: 650; margin-left: 2px; }
+.summary_total { margin-left: auto; font-size: 1.05rem; }
+.summary_total strong {
+    font-size: 1.5rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    background: var(--accent-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}

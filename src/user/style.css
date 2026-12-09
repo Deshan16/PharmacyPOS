@@ -1,169 +1,70 @@
-/* =====================================================================
-   users/style.css: "Users" window only. Link after ../styles.css.
-   ===================================================================== */
+/* user/style.css : users page only */
 
-/* ---------- layout: form on the left, list on the right ---------- */
 .users_page {
     flex: 1;
     overflow: auto;
     display: grid;
-    grid-template-columns: minmax(300px, 380px) 1fr;
-    gap: 20px;
+    grid-template-columns: minmax(300px, 400px) 1fr;
+    gap: 22px;
     align-items: start;
-    padding: 20px;
+    padding: 24px;
 }
-@media (max-width: 760px) {
-    .users_page { grid-template-columns: 1fr; }
-}
+@media (max-width: 760px) { .users_page { grid-template-columns: 1fr; } }
 
 .user_form,
 .users_list {
-    background: var(--surface);
+    background: linear-gradient(180deg, rgba(24,27,38,0.95), rgba(17,19,26,0.95));
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 20px;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+    padding: 24px;
 }
-.user_form {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-}
-.panel_title { font-size: 14px; font-weight: 600; }
+.user_form { display: flex; flex-direction: column; gap: 18px; }
 
-/* ---------- fields ---------- */
-.field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    color: var(--muted);
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.field input,
-.field select {
-    height: 40px;
-    padding: 0 14px;
-    background: var(--bg);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    outline: none;
-    font: inherit;
-    text-transform: none;
-    letter-spacing: normal;
-    color-scheme: dark;
-}
-.field input:focus,
-.field select:focus { border-color: var(--accent); }
-.field input.invalid { border-color: var(--critical-edge); }
-
-.field_error {
-    color: var(--critical-edge);
-    font-size: 12px;
-    text-transform: none;
-    letter-spacing: normal;
-}
-
-/* password box with the Show / Hide button inside it */
+/* password box with Show / Hide inside */
 .password_wrap { position: relative; display: flex; }
-.password_wrap input { flex: 1; padding-right: 64px; }
+.password_wrap input { flex: 1; padding-right: 72px; }
 .toggle_password {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    bottom: 4px;
+    top: 5px; right: 5px; bottom: 5px;
     padding: 0 12px;
-    background: var(--surface-2);
+    background: rgba(255,255,255,0.06);
     color: var(--muted);
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
     font: inherit;
     font-size: 12px;
-    cursor: pointer;
-    transition: color 0.15s;
-}
-.toggle_password:hover { color: var(--text); }
-
-/* ---------- rules checklist (the script adds .ok) ---------- */
-.rules {
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    color: var(--muted);
-    font-size: 12px;
-}
-.rules li::before {
-    content: "○";
-    display: inline-block;
-    width: 18px;
-    color: var(--muted);
-}
-.rules li.ok { color: var(--text); }
-.rules li.ok::before { content: "✓"; color: var(--accent); }
-
-/* ---------- message + button ---------- */
-.form_msg {
-    padding: 10px 14px;
-    background: var(--surface-2);
-    border: 1px solid var(--accent);
-    border-radius: 8px;
-    font-size: 13px;
-}
-.form_msg.error {
-    color: var(--critical-edge);
-    background: var(--critical-fill);
-    border-color: var(--critical-edge);
-}
-
-.btn {
-    padding: 12px 20px;
-    background: var(--surface-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    font: inherit;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    transition: color 0.15s, background 0.15s;
 }
-.btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.btn_primary { background: var(--accent); border-color: var(--accent); }
-.btn_primary:not(:disabled):hover { filter: brightness(1.1); }
+.toggle_password:hover { color: var(--text); background: rgba(255,255,255,0.12); }
 
-/* ---------- existing users ---------- */
-.users_list { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* rules checklist (script adds .ok) */
+.rules { list-style: none; display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; }
+.rules li { transition: color 0.2s; }
+.rules li::before { content: "○"; display: inline-block; width: 20px; color: var(--muted); }
+.rules li.ok { color: var(--text); }
+.rules li.ok::before { content: "✓"; color: var(--success); font-weight: 700; text-shadow: 0 0 10px rgba(52,211,153,0.6); }
+
+/* existing users */
+.users_list { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .list_head { display: flex; align-items: center; gap: 10px; }
-.count_badge {
-    padding: 1px 8px;
-    background: var(--surface-2);
-    border-radius: 10px;
-    color: var(--muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-}
-
-.table_box {
-    max-height: 420px;
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-}
-.table_box table { width: 100%; }
+.table_box { max-height: 440px; }
 
 .role_chip {
     display: inline-block;
-    padding: 2px 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    padding: 3px 12px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
     color: var(--muted);
     font-size: 12px;
+    font-weight: 600;
 }
 .role_chip.admin {
     background: var(--low-stock-fill);
-    border-color: var(--low-stock-edge);
-    color: var(--text);
+    border-color: rgba(167,139,250,0.55);
+    color: #d4c4ff;
+    box-shadow: 0 0 16px -4px rgba(167,139,250,0.5);
 }

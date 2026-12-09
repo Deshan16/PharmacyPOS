@@ -1,66 +1,130 @@
+/* =====================================================================
+   login.css : premium sign-in screen
+   ===================================================================== */
 .login-wrap {
     min-height: 100vh;
     display: grid;
     place-items: center;
+    padding: 24px;
+    background:
+        radial-gradient(600px 400px at 18% 20%, rgba(99,102,241,0.28), transparent 60%),
+        radial-gradient(520px 420px at 85% 80%, rgba(167,139,250,0.22), transparent 60%),
+        radial-gradient(400px 300px at 80% 10%, rgba(52,211,153,0.08), transparent 60%);
 }
 
 .login-card {
-    width: 320px;
-    padding: 32px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    position: relative;
+    width: min(400px, 100%);
+    padding: 44px 36px 34px;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    background: linear-gradient(180deg, rgba(30,33,48,0.78), rgba(15,17,25,0.82));
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    border: 1px solid var(--border-strong);
+    border-radius: 24px;
+    box-shadow: 0 40px 100px -20px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.03) inset, 0 1px 0 rgba(255,255,255,0.1) inset;
+    animation: card_in 0.6s var(--ease) both;
 }
-.login-card h1 { margin: 0 0 12px; font-size: 1.4rem; }
+@keyframes card_in { from { opacity: 0; transform: translateY(18px) scale(0.98); } to { opacity: 1; transform: none; } }
 
-.login-card .field {
-    position: relative;
-    margin-top: 14px;
+/* brand mark: a medical cross, drawn in pure CSS */
+.login-card::before {
+    content: "";
+    align-self: center;
+    width: 60px;
+    height: 60px;
+    margin-bottom: 18px;
+    border-radius: 18px;
+    background:
+        linear-gradient(#fff, #fff) center / 26px 6px no-repeat,
+        linear-gradient(#fff, #fff) center / 6px 26px no-repeat,
+        var(--accent-grad);
+    box-shadow: 0 14px 34px -6px rgba(124,131,255,0.7), inset 0 1px 0 rgba(255,255,255,0.35);
 }
+
+.login-card h1 {
+    margin: 0 0 18px;
+    text-align: center;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+.login-card h1::after {
+    content: "Pharmacy POS · Welcome back";
+    display: block;
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.login-card .field { position: relative; margin-top: 12px; }
 .login-card .field input {
     width: 100%;
-    padding: 14px 12px 8px;   /* extra top padding leaves room for the floated label */
-    background: var(--bg);
+    height: 52px;
+    padding: 20px 16px 6px;
+    background: rgba(5,6,10,0.55);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
     font-size: 1rem;
+    font-weight: 500;
+    transition: border-color 0.18s, box-shadow 0.18s;
 }
-.login-card .field input:focus {
-    outline: none;
-    border-color: var(--accent);
-}
+.login-card .field input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .login-card .field label {
     position: absolute;
-    left: 12px;
+    left: 16px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--muted);
-    pointer-events: none;      /* clicks pass through to the input */
-    transition: all 0.15s ease;
+    font-size: 0.95rem;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
+    pointer-events: none;
+    transition: all 0.16s ease;
 }
-/* floated state: focused OR has text */
 .login-card .field input:focus + label,
 .login-card .field input:not(:placeholder-shown) + label {
-    top: 0px;
+    top: 9px;
     transform: none;
-    font-size: 0.7rem;
-    color: var(--accent);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #a9adff;
 }
 
 .login-card button {
-    margin-top: 12px;
-    padding: 10px;
-    background: var(--accent);
+    margin-top: 18px;
+    height: 50px;
+    background: var(--accent-grad);
     color: #fff;
     border: none;
-    border-radius: 6px;
+    border-radius: 12px;
+    font: inherit;
     font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: 0.01em;
     cursor: pointer;
+    box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.3);
+    transition: transform 0.18s var(--ease), filter 0.18s, box-shadow 0.18s;
 }
-.login-card button:hover { filter: brightness(1.1); }
+.login-card button:hover { filter: brightness(1.1); transform: translateY(-1px); box-shadow: 0 14px 32px -6px rgba(124,131,255,0.7), inset 0 1px 0 rgba(255,255,255,0.3); }
+.login-card button:active { transform: translateY(1px); }
 
-.login-card .error { margin: 4px 0 0; color: var(--danger); font-size: 0.85rem; }
+.login-card .error {
+    margin: 6px 0 0;
+    padding: 10px 14px;
+    color: #ff8b9a;
+    background: var(--critical-fill);
+    border: 1px solid rgba(251,75,98,0.4);
+    border-radius: 10px;
+    font-size: 0.85rem;
+    animation: shake 0.4s;
+}
+@keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
