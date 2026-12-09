@@ -1,0 +1,83 @@
+//! Session state and authentication/authorization guard helpers.
+//!
+//! Manages the active user session in Tauri application state and provides
+//! guard functions (`require_login` and `require_admin`) used to protect commands.
+
+
+use tauri::State;
+
+use crate::error::AppErrors;
+
+/// Represents an authenticated user record loaded from the database and stored in session state.
+#[derive(Clone, serde::Serialize, sqlx::FromRow)]
+pub struct CurrentUser {
+    /// Unique database identifier for the user.
+    pub user_id: i64,
+    /// Unique login username of the user.
+    pub username: String,
+    /// Cryptographically hashed password stored in the database for credential verification.
+    /// Excluded from serialization so password hashes are never exposed to the frontend.
+    #[serde(skip_serializing)]
+    pub password_hash: String,
+    /// Access role assigned to the user (e.g., `"admin"`, `"pharmacist"`).
+    pub role: String,
+}
+
+/// Thread-safe wrapper holding the optional [`CurrentUser`] in Tauri managed state.
+///
+/// Holds `Some(CurrentUser)` when a user is signed in, or `None` when logged out.
+pub struct Session(pub std::sync::Mutex<Option<CurrentUser>>);
+
+/// Verifies that a user is currently logged into the session.
+///
+/// # Arguments
+///
+/// * `session` - Reference to the managed [`Session`] state.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::NotLoggedIn`] if no user is currently stored in `session`.
+///
+/// # Panics
+///
+/// * Panics if the internal [`std::sync::Mutex`] is poisoned.
+pub fn require_login(session: &Session) -> Result<(), AppErrors> {
+    match &*session.0.lock().unwrap() {
+        Some(_) => Ok(()),
+        None => Err(AppErrors::NotLoggedIn)
+    }
+}
+
+/// Verifies that a user is logged in and possesses the `"admin"` role.
+///
+/// # Arguments
+///
+/// * `session` - Reference to the managed [`Session`] state.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::NotLoggedIn`] if no user is currently stored in `session`.
+/// * Returns [`AppErrors::NotAllowed`] if a user is logged in but their role is not `"admin"`.
+///
+/// # Panics
+///
+/// * Panics if the internal [`std::sync::Mutex`] is poisoned.
+pub fn require_admin(session: &Session) -> Result<(), AppErrors> {
+    match &*session.0.lock().unwrap() {
+        Some(user) if user.role == "admin" => Ok(()),
+        Some(_) => Err(AppErrors::NotAllowed),
+        None => Err(AppErrors::NotLoggedIn)
+    }
+}
+
+/// Retrieves the currently authenticated user from the active session.
+///
+/// Returns `None` if no user is logged in or if the session was cleared.
+///
+/// # Panics
+///
+/// Panics if the [`Session`] mutex is poisoned.
+#[tauri::command]
+pub fn get_current_user(session: State<'_, Session>) -> Option<CurrentUser> {
+    session.0.lock().unwrap().clone()
+}
