@@ -96,7 +96,7 @@ function renderCheckout(): CheckoutResult {
 }
 
 function changeText(result: CheckoutResult): string {
-    if (result.paidStatus === "too_low") return "Error";
+    if (result.paidStatus === "too_low") return `Short by ${formatMoney(result.payable.minus(result.paid ?? 0))}`;
     return formatMoney(result.change ?? new Decimal(0));
 }
 
