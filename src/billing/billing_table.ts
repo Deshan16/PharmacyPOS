@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { inputFilter, mustGet } from "../utilities";
+import { formatQuantity, inputFilter, mustGet } from "../utilities";
 import { cart } from "./cart";
 
 
@@ -69,7 +69,23 @@ export function initBillingTable(): void {
 }
 
 export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): void {
+    const stock = new Decimal(batchRow.current_stock);
+    if (stock.lte(0)) return;
+    
+    // This batch is already on the bill: jump to its quantity box instead of adding a second line.
+    if (cart.has(batchRow.batch_id)) {
+        const existingRow = tableBody.querySelector<HTMLTableRowElement>(`tr[data-id="${batchRow.batch_id}"]`);
+        const existingInput = existingRow?.cells[4].querySelector<HTMLInputElement>("input");
+        if (existingInput) {
+            existingInput.disabled = false;
+            existingInput.focus();
+            existingInput.select();
+        }
+        return;
+    }
+    
     const tableRow = tableBody.insertRow();
+    tableRow.setAttribute("data-id", String(batchRow.batch_id));
     
     tableRow.insertCell().innerText = String(prodRow.prod_id);
     tableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
@@ -80,12 +96,16 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
     
     tableRow.insertCell().innerText = `Rs. ${batchRow.unit_sell_price}`;
     
-    const input = inputBuilder();
+    const unitPrice = new Decimal(batchRow.unit_sell_price);
+    const firstQuantity = Decimal.min(new Decimal(1), stock);   // 1, or less if less is in stock
+    
+    const input = inputBuilder(stock, firstQuantity);
     tableRow.insertCell().appendChild(input);
     input.focus();
     input.select();
     
     const totalCell = tableRow.insertCell();
+    totalCell.innerText = firstQuantity.times(unitPrice).toFixed(2);
     
     cart.add({
         batch_id: batchRow.batch_id,
@@ -94,30 +114,51 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
         unit_price: batchRow.unit_sell_price
     });
     
+    // Runs when the cashier leaves the box (Enter, Tab or click away). The value is always
+    // fixed up here, so what the row shows and what the cart holds can never differ.
     input.addEventListener("blur", () => {
-        const parsedValue = parseFloat(input.value);
-        if (isNaN(parsedValue) || parsedValue <= 0.0 || input.value.trim() === '') input.value = '1';
+        let quantity = parseQuantity(input.value);
+        if (quantity === null || quantity.lte(0)) quantity = firstQuantity;
+        if (quantity.gt(stock)) quantity = stock;
         
-        const quantity = new Decimal(input.value);
-        if (quantity.greaterThan(new Decimal(batchRow.current_stock))) {
-            input.focus();
-            input.select();
-            return
-        }
-        totalCell.innerText = `${quantity.times(new Decimal(batchRow.unit_sell_price)).toFixed(2)}`;
+        input.value = quantity.toFixed();
+        input.classList.remove("qty-limit");
+        input.title = '';
+        totalCell.innerText = quantity.times(unitPrice).toFixed(2);
         input.disabled = true;
         cart.updateQuantity(batchRow.batch_id, input.value);
     });
     
     tableRow.insertCell().appendChild(optionButtonBuilder());
-    tableRow.setAttribute("data-id", String(batchRow.batch_id));
 }
 
-function inputBuilder() {
+function parseQuantity(text: string): Decimal | null {
+    try {
+        const value = new Decimal(text);
+        return value.isFinite() ? value : null;
+    } catch {
+        return null;       // "", "." and other half-typed text
+    }
+}
+
+/** While typing: digits and one dot only, and never more than what is in stock. */
+function limitToStock(input: HTMLInputElement, stock: Decimal): void {
+    const quantity = parseQuantity(input.value);
+    const tooMany = quantity !== null && quantity.gt(stock);
+    
+    if (tooMany) input.value = stock.toFixed();
+    input.classList.toggle("qty-limit", tooMany);
+    input.title = tooMany ? `Only ${formatQuantity(stock)} in stock` : '';
+}
+
+function inputBuilder(stock: Decimal, firstQuantity: Decimal) {
     const input = document.createElement("input");
     input.type = "text";
-    input.value = '1';
-    input.addEventListener("input", () => inputFilter(input));
+    input.value = firstQuantity.toFixed();
+    input.addEventListener("input", () => {
+        inputFilter(input);
+        limitToStock(input, stock);
+    });
     
     input.addEventListener("keydown", (event: KeyboardEvent) => {
         if (event.key === "Enter") input.blur();

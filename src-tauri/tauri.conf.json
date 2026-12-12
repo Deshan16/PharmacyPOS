@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ph-t-3",
+  "productName": "PharmacyPOS",
   "version": "0.1.0",
   "identifier": "com.deshan.ph-t-3",
   "build": {

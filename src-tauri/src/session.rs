@@ -46,6 +46,20 @@ pub fn require_login(session: &Session) -> Result<(), AppErrors> {
     }
 }
 
+/// Returns a copy of the signed-in user.
+///
+/// # Errors
+///
+/// * Returns [`AppErrors::NotLoggedIn`] if no user is currently stored in `session`.
+///
+/// # Panics
+///
+/// * Panics if the internal [`std::sync::Mutex`] is poisoned.
+pub fn current_user(session: &Session) -> Result<CurrentUser, AppErrors> {
+    session.0.lock().unwrap().clone()
+        .ok_or_else(|| AppErrors::NotLoggedIn("Failed to login".to_string()))
+}
+
 /// Verifies that a user is logged in and possesses the `"admin"` role.
 ///
 /// # Arguments

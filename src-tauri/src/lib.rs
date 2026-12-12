@@ -22,6 +22,9 @@ pub fn run() {
             let url = std::env::var("DATABASE_LINK")?;
             let pool = tauri::async_runtime::block_on(MySqlPoolOptions::new().max_connections(5).connect(&url))?;
             
+            // Bring the database up to date (adds any new columns) before anything else touches it.
+            tauri::async_runtime::block_on(sqlx::migrate!("./migrations").run(&pool))?;
+            
             match tauri::async_runtime::block_on(utility::deactivate_batches(&pool)) {
                 Ok(n) => println!("Deactivated {n} batches"),
                 Err(e) => eprintln!("Deactivate Failed {:?}", e)

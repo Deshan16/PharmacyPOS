@@ -40,7 +40,7 @@ pub struct TopProduct {
     /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub quantity: Decimal,
-    /// Gross revenue generated (`quantity * unit_sell_price`) prior to order-level discounts.
+    /// Gross revenue generated (`quantity * price at the time of sale`) prior to order-level discounts.
     /// Serialized as a string to preserve decimal precision in the frontend.
     #[serde(with = "rust_decimal::serde::str")]
     pub revenue: Decimal,
@@ -220,11 +220,12 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         _ => daily_buckets(pool, start, end, range == "weekly").await?,
     };
     
-    // revenue = quantity x the batch's selling price, before any order discount
+    // revenue = quantity x the price the line was SOLD at (Order_Details.unit_sell_price),
+    // before any order discount. Later price changes on the batch do not alter old sales.
     let top_products = sqlx::query_as::<_, TopProduct>("
             SELECT CONCAT_WS(' ', p.name, m.strength, m.form) AS product,
                 SUM(od.bought_quantity) AS quantity,
-                SUM(od.bought_quantity * b.unit_sell_price) AS revenue
+                SUM(od.bought_quantity * od.unit_sell_price) AS revenue
             FROM Order_Details od
             JOIN Orders o ON o.order_id = od.order_id
             JOIN Batches b ON b.batch_id = od.batch_id

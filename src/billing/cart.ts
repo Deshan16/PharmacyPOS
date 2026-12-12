@@ -7,9 +7,9 @@ export interface OrderItem {
 	batch_id: number;
 	/** Decimal string representation to preserve precision across the Tauri IPC boundary. */
 	bought_quantity: string;
-	/** Display name used by the frontend cart and PDF receipt; ignored by backend checkout logic. */
+	/** Display name used by the cart, the PDF receipt and backend error messages. */
 	name: string;
-	/** Formatted unit price string used by the frontend cart and PDF receipt; ignored by backend. */
+	/** Unit price the cashier saw. The backend checks it against the database price before saving. */
 	unit_price: string;
 }
 
@@ -23,6 +23,10 @@ export interface Order {
 	discount: string;
 	payment_method: string;
 	status: string;
+	/** Typed in the checkout window; `null` when left blank (receipt prints "Walk-In Customer"). */
+	customer_name: string | null;
+	/** Typed in the checkout window; `null` when left blank. */
+	customer_mobile: string | null;
 	items: OrderItem[];
 }
 
@@ -36,6 +40,8 @@ export interface OrderInfo {
 	order_date: string;
 	/** Server-recorded time formatted as `HH:MM:SS`. */
 	order_time: string;
+	/** Username of the signed-in user who made the sale. */
+	cashier: string;
 }
 
 let items: OrderItem[] = [];
@@ -55,7 +61,13 @@ export const cart = {
         return () => listeners.delete(listener);
     },
     
+    has(batch_id: number): boolean {
+        return items.some((item) => item.batch_id === batch_id);
+    },
+    
     add(item: OrderItem): void {
+        // One line per batch: the same batch can never be in the cart twice.
+        if (items.some((existing) => existing.batch_id === item.batch_id)) return;
         items.push(item);
         notify();
     },

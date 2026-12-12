@@ -61,14 +61,15 @@ impl serde::Serialize for AppErrors {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         log_to_file(format!("{:?}", self));
         
-        let msg = match self {
+        let msg: &str = match self {
             AppErrors::FailedToGetDataFromDatabase(_) => "Failed to get data from database due to an error",
             AppErrors::FailedToUpdateDatabase(_) => "Failed to update data due to an error",
             AppErrors::NotLoggedIn(_) => "Please log in again",
             AppErrors::NotAllowed(_) => "You don't have permission to do this",
             AppErrors::FailedToParseToDecimal => "Failed to parse the string -> rust_decimal",
             AppErrors::FailedToHashTheText(_) => "Failed to get the password.",
-            AppErrors::InvalidInput(_) => "Invalid Inputs were send as Payload",
+            // These messages are written by us for the cashier, never raw database text.
+            AppErrors::InvalidInput(message) => message.as_str(),
         };
         
         serializer.serialize_str(msg)

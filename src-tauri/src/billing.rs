@@ -9,11 +9,11 @@
 //! All commands in this module enforce an active user session via [`require_login`].
 
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::{
     error::AppErrors,
-    session::{Session, require_login}
+    session::{Session, current_user, require_login}
 };
 use sqlx::MySqlPool;
 use tauri::State;
@@ -62,25 +62,31 @@ pub struct OrderItems {
     /// Deserialized from a string to avoid floating-point rounding inaccuracies.
     #[serde(with = "rust_decimal::serde::str")]
     pub bought_quantity: Decimal,
-    /// Retained for frontend UI state serialization compatibility; ignored by backend logic.
-    #[allow(dead_code)]
+    /// Product name as shown to the cashier. Only used in error messages.
     pub name: String,
-    /// Retained for frontend UI state serialization compatibility; ignored by backend logic.
-    #[allow(dead_code)]
-    pub unit_price: String
+    /// The unit price the cashier saw on screen. [`add_order`] compares it with the price in the
+    /// database, so a price changed in the middle of a sale is noticed instead of billed silently.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub unit_price: Decimal
 }
 
 /// Complete checkout payload submitted to [`add_order`].
 #[derive(serde::Deserialize)]
 pub struct Order {
-    /// Retained for frontend UI state serialization compatibility; ignored by backend logic.
+    /// Ignored: the backend works the total out from database prices.
+    #[allow(dead_code)]
     #[serde(with = "rust_decimal::serde::str")]
     pub total_amount: Decimal,
     pub payment_method: String,
     pub status: String,
-    /// Retained for frontend UI state serialization compatibility; ignored by backend logic.
     #[serde(with = "rust_decimal::serde::str")]
     pub discount: Decimal,
+    /// Optional. Blank text is stored as `NULL`.
+    #[serde(default)]
+    pub customer_name: Option<String>,
+    /// Optional. Blank text is stored as `NULL`.
+    #[serde(default)]
+    pub customer_mobile: Option<String>,
     pub items: Vec<OrderItems>
 }
 
@@ -92,7 +98,38 @@ pub struct OrderInfo {
     /// Local server date formatted as `YYYY-MM-DD`.
     pub order_date: String,
     /// Local server time formatted as `HH:MM:SS`.
-    pub order_time: String
+    pub order_time: String,
+    /// Username of the signed-in user who made the sale (printed on the receipt).
+    pub cashier: String
+}
+
+const MAX_CUSTOMER_NAME: usize = 100;
+
+/// Trims the optional customer fields and checks them. Blank text becomes `None`.
+fn clean_customer(name: Option<String>, mobile: Option<String>) -> Result<(Option<String>, Option<String>), AppErrors> {
+    let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let mobile = mobile.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
+    
+    if let Some(name) = &name {
+        if name.chars().count() > MAX_CUSTOMER_NAME {
+            return Err(AppErrors::InvalidInput("Customer name is too long (100 letters at most).".to_string()));
+        }
+    }
+    
+    if let Some(mobile) = &mobile {
+        // Spaces and dashes are fine for reading; a leading + is allowed; the rest must be digits.
+        let compact: String = mobile.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+        let digits = compact.strip_prefix('+').unwrap_or(&compact);
+        if !digits.chars().all(|c| c.is_ascii_digit()) || !(7..=15).contains(&digits.len()) {
+            return Err(AppErrors::InvalidInput("Enter a valid mobile number.".to_string()));
+        }
+    }
+    
+    Ok((name, mobile))
+}
+
+fn update_err(e: sqlx::Error) -> AppErrors {
+    AppErrors::FailedToUpdateDatabase(e.to_string())
 }
 
 /// Searches active products by name, generic name, or manufacturer for POS billing.
@@ -157,56 +194,109 @@ pub async fn billing_get_batches(pool: State<'_, MySqlPool>, session: State<'_, 
 /// Atomically records a new order and deducts purchased quantities from batch stock.
 ///
 /// Executes within a single MySQL transaction:
-/// 1. Inserts the order header into `Orders` using the backend's local timestamp.
-/// 2. Deducts `bought_quantity` from each batch in `Batches` (guarded by `current_stock >= bought_quantity`).
-/// 3. Deactivates any batch (`is_active = FALSE`) whose stock reaches `0`.
-/// 4. Inserts line items into `Order_Details`.
+/// 1. Reads each batch's selling price from the database (locking the row until commit) and
+///    checks that the batch is still for sale and that the price matches what the cashier saw.
+///    The order total is worked out here from those prices, never taken from the frontend.
+/// 2. Inserts the order header into `Orders` with the signed-in user and the optional customer
+///    name and mobile number.
+/// 3. Deducts `bought_quantity` from each batch (guarded by `current_stock >= bought_quantity`)
+///    and deactivates any batch whose stock reaches `0`.
+/// 4. Inserts the line items into `Order_Details`, **including the price each line was sold at**,
+///    so a later price change on the batch never rewrites old sales.
 ///
-/// If any item lacks sufficient stock or a query fails, the entire transaction rolls back
-/// automatically when dropped.
+/// If anything fails the whole transaction rolls back when dropped.
 ///
 /// # Errors
 ///
-/// * Returns an authentication error from [`require_login`] if no user is logged in.
-/// * Returns [`AppErrors::FailedToUpdateDatabase`] if insufficient stock prevents deduction
-///   or any database operation within the transaction fails.
+/// * Returns an authentication error from [`current_user`] if no user is logged in.
+/// * Returns [`AppErrors::InvalidInput`] (message shown to the cashier) for an empty bill, a bad
+///   quantity, an item no longer for sale, a changed price, not enough stock, a discount larger
+///   than the bill, or an invalid customer name or mobile number.
+/// * Returns [`AppErrors::FailedToUpdateDatabase`] if any database operation fails.
 #[tauri::command]
 pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, order: Order) -> Result<OrderInfo, AppErrors> {
-    require_login(&session)?;
-    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    let user = current_user(&session)?;
+    
+    if order.items.is_empty() {
+        return Err(AppErrors::InvalidInput("The bill is empty.".to_string()));
+    }
+    let (customer_name, customer_mobile) = clean_customer(order.customer_name.clone(), order.customer_mobile.clone())?;
+    
+    let mut tx = pool.begin().await.map_err(update_err)?;
+    
+    // 1. Price every line from the database.
+    let mut priced: Vec<(&OrderItems, Decimal)> = Vec::with_capacity(order.items.len());
+    let mut subtotal = Decimal::ZERO;
+    
+    for item in &order.items {
+        if item.bought_quantity <= Decimal::ZERO {
+            return Err(AppErrors::InvalidInput(format!("Quantity of {} must be more than 0.", item.name)));
+        }
+        
+        let price = sqlx::query_scalar::<_, Decimal>("
+                SELECT unit_sell_price FROM Batches WHERE batch_id = ? AND is_active = TRUE FOR UPDATE;
+            ")
+            .bind(item.batch_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(update_err)?
+            .ok_or_else(|| AppErrors::InvalidInput(format!("{} is no longer for sale. Remove it from the bill.", item.name)))?;
+        
+        if price != item.unit_price {
+            return Err(AppErrors::InvalidInput(format!(
+                "The price of {} was changed to Rs. {}. Remove it from the bill and add it again.", item.name, price
+            )));
+        }
+        
+        subtotal += price * item.bought_quantity;
+        priced.push((item, price));
+    }
+    
+    // Same rounding as the frontend (decimal.js rounds halves up).
+    let total = subtotal.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    
+    if order.discount.is_sign_negative() || order.discount > total {
+        return Err(AppErrors::InvalidInput("The discount cannot be more than the bill total.".to_string()));
+    }
     
     let now = chrono::Local::now();
     
+    // 2. Order header.
     let res1 = sqlx::query("
-            INSERT INTO Orders (order_date, order_time, total_amount, payment_method, order_status, discount)
-            VALUES (?, ?, ?, ?, ?, ?);
+            INSERT INTO Orders (order_date, order_time, total_amount, payment_method, order_status, discount,
+                                customer_name, customer_mobile, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(now.date_naive())
         .bind(now.time())
-        .bind(&order.total_amount)
+        .bind(total)
         .bind(&order.payment_method)
         .bind(&order.status)
-        .bind(&order.discount)
+        .bind(order.discount)
+        .bind(&customer_name)
+        .bind(&customer_mobile)
+        .bind(user.user_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+        .map_err(update_err)?;
     
     let order_id = res1.last_insert_id();
     
-    for item in &order.items {
+    // 3 + 4. Stock and line items.
+    for (item, price) in priced {
         let res2 = sqlx::query("
                 UPDATE Batches SET current_stock = current_stock - ?
                 WHERE batch_id = ? AND current_stock >= ?;
             ")
-            .bind(&item.bought_quantity)
+            .bind(item.bought_quantity)
             .bind(item.batch_id)
-            .bind(&item.bought_quantity)
+            .bind(item.bought_quantity)
             .execute(&mut *tx)
             .await
-            .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+            .map_err(update_err)?;
         
         if res2.rows_affected() == 0 {
-            return Err(AppErrors::FailedToUpdateDatabase("No rows are updated".to_string()));
+            return Err(AppErrors::InvalidInput(format!("Not enough stock for {}.", item.name)));
         }
         
         sqlx::query("
@@ -215,25 +305,27 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
             .bind(item.batch_id)
             .execute(&mut *tx)
             .await
-            .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+            .map_err(update_err)?;
         
         sqlx::query("
-                INSERT INTO Order_Details (order_id, batch_id, bought_quantity)
-                VALUES (?, ?, ?)
+                INSERT INTO Order_Details (order_id, batch_id, bought_quantity, unit_sell_price)
+                VALUES (?, ?, ?, ?)
             ")
             .bind(order_id)
             .bind(item.batch_id)
             .bind(item.bought_quantity)
+            .bind(price)
             .execute(&mut *tx)
             .await
-            .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+            .map_err(update_err)?;
     }
     
-    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    tx.commit().await.map_err(update_err)?;
     
     Ok(OrderInfo {
         order_id,
         order_date: now.format("%Y-%m-%d").to_string(),
-        order_time: now.format("%H:%M:%S").to_string()
+        order_time: now.format("%H:%M:%S").to_string(),
+        cashier: user.username
     })
 }

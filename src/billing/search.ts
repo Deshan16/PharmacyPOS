@@ -18,6 +18,11 @@ const batchTableBody = mustGet<HTMLTableSectionElement>("#batch_table tbody");
 
 const searchPopup = createPopup(searchWindow, { dismissible: true, onClose: resetSearch });
 
+// Every search / batch lookup gets a number. When an answer arrives and its number is no
+// longer the latest, a newer request was made meanwhile, so the old answer is thrown away.
+let productRequest = 0;
+let batchRequest = 0;
+
 
 export function initSearch(options: SearchOptions): void {
     mustGet<HTMLTableRowElement>(".add_row").addEventListener("click", () => {
@@ -38,28 +43,50 @@ export function initSearch(options: SearchOptions): void {
 }
 
 async function loadSearchData(text: string, options: SearchOptions): Promise<void> {
+    const requestId = ++productRequest;
+    batchRequest++;                               // batches shown belong to the old list
+    batchTableBox.hidden = true;
+    batchTableBody.innerHTML = '';
+    
+    if (text.trim() === '') {                     // nothing typed: nothing to look up
+        productTableBody.innerHTML = '';
+        return;
+    }
+    
     try {
         const searchProdRows = await getProducts(text);
+        if (requestId !== productRequest) return;       // a newer search was started
+        
         productTableBody.innerHTML = '';
         searchProdRows.forEach((prodRow) => {
             const prodTableRow = productTableBody.insertRow();
             prodRowBuilder(prodTableRow, prodRow);
-            prodTableRow.addEventListener("click", async () => {
-                batchTableBox.hidden = false;
-                batchTableBody.innerHTML = '';
-                const searchBatchRows = await getBatches(prodRow.prod_id);
-                searchBatchRows.forEach((batchRow) => {
-                    const batchTableRow = batchTableBody.insertRow();
-                    batchRowBuilder(batchTableRow, batchRow);
-                    batchTableRow.addEventListener("click", () => {
-                        searchPopup.close();
-                        options.onPick(prodRow, batchRow);
-                    });
-                });
+            prodTableRow.addEventListener("click", () => void loadBatches(prodRow, options));
+        });
+    } catch (err) {
+        if (requestId === productRequest) alert(err);
+    }
+}
+
+async function loadBatches(prodRow: BillingProductRow, options: SearchOptions): Promise<void> {
+    const requestId = ++batchRequest;
+    batchTableBox.hidden = false;
+    batchTableBody.innerHTML = '';
+    
+    try {
+        const searchBatchRows = await getBatches(prodRow.prod_id);
+        if (requestId !== batchRequest) return;         // another product was clicked meanwhile
+        
+        searchBatchRows.forEach((batchRow) => {
+            const batchTableRow = batchTableBody.insertRow();
+            batchRowBuilder(batchTableRow, batchRow);
+            batchTableRow.addEventListener("click", () => {
+                searchPopup.close();
+                options.onPick(prodRow, batchRow);
             });
         });
     } catch (err) {
-        alert(err);
+        if (requestId === batchRequest) alert(err);
     }
 }
 
@@ -97,6 +124,8 @@ function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: BillingBa
 }
 
 function resetSearch() {
+    productRequest++;                             // drop answers that are still on their way
+    batchRequest++;
     searchText.value = '';
     productTableBox.hidden = true;
     clearButton.hidden = true;

@@ -44,6 +44,7 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
     transition: border-color 0.15s, box-shadow 0.15s;
 }
 .billing_table input[type="text"]:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.billing_table input[type="text"].qty-limit { border-color: var(--critical-edge); box-shadow: 0 0 0 3px rgba(251,75,98,0.15); }
 
 .billing_table tfoot td {
     position: sticky;
@@ -162,6 +163,7 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
 .summary_total span:first-child { font-size: 13px; font-weight: 600; color: #b9bdff; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .checkout_window .field input { text-align: right; }
+.checkout_window .field input.text_left { text-align: left; }
 
 .change_row {
     padding-top: 16px;

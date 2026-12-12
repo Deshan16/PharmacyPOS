@@ -23,6 +23,8 @@ const totalLabel = mustGet<HTMLSpanElement>("#checkout_total");
 const changeLabel = mustGet<HTMLSpanElement>("#change_amount");
 const printReceipt = mustGet<HTMLInputElement>("#print_receipt");
 const nextCustomerButton = mustGet<HTMLButtonElement>("#next_customer");
+const customerName = mustGet<HTMLInputElement>("#customer_name");
+const customerMobile = mustGet<HTMLInputElement>("#customer_mobile");
 
 const checkoutPopup = createPopup(checkoutWindow);
 
@@ -51,6 +53,12 @@ export function initCheckout(): void {
         renderCheckout();
     });
     
+    customerMobile.addEventListener("input", () => {
+        // Only characters a phone number can have: digits, +, - and spaces.
+        customerMobile.value = customerMobile.value.replace(/[^0-9+\-\s]/g, '');
+        renderCheckout();
+    });
+    
     discountToggle.addEventListener("change", renderCheckout);
     discountType.addEventListener("change", renderCheckout);
     paymentMethod.addEventListener("change", renderCheckout);
@@ -67,6 +75,19 @@ function readInput(): CheckoutInput {
         discountText: discountInput.value,
         paidText: amountInput.value
     }
+}
+
+/** The mobile number is optional. When typed it must be 7 to 15 digits, with an optional leading +. */
+function isMobileValid(text: string): boolean {
+    const value = text.trim();
+    if (value === '') return true;
+    return /^\+?\d{7,15}$/.test(value.replace(/[\s-]/g, ''));
+}
+
+/** Blank text becomes `null`, which the backend stores as NULL. */
+function optionalText(text: string): string | null {
+    const value = text.trim();
+    return value === '' ? null : value;
 }
 
 function renderCheckout(): CheckoutResult {
@@ -90,7 +111,10 @@ function renderCheckout(): CheckoutResult {
     totalLabel.innerText = formatMoney(result.payable);
     changeLabel.innerText = changeText(result);
     changeLabel.classList.toggle("payment-error", result.paidStatus === "too_low");
-    nextCustomerButton.disabled = saving || !result.canComplete;
+    
+    const mobileBad = !isMobileValid(customerMobile.value);
+    customerMobile.classList.toggle("invalid", mobileBad);
+    nextCustomerButton.disabled = saving || !result.canComplete || mobileBad;
     
     return result;
 }
@@ -101,6 +125,8 @@ function changeText(result: CheckoutResult): string {
 }
 
 function resetCheckout(): void {
+    customerName.value = '';
+    customerMobile.value = '';
     paymentMethod.value = "cash";
     amountInput.value = '';
     discountToggle.checked = false;
@@ -119,7 +145,7 @@ async function completeSale(): Promise<void> {
     
     const result = renderCheckout();
     
-    if (!result.canComplete) return;
+    if (!result.canComplete || !isMobileValid(customerMobile.value)) return;
     
     saving = true;
     nextCustomerButton.disabled = true;
@@ -130,21 +156,34 @@ async function completeSale(): Promise<void> {
             discount: result.discount.toFixed(2),
             payment_method: paymentMethod.value,
             status: STATUS_COMPLETE,
+            customer_name: optionalText(customerName.value),
+            customer_mobile: optionalText(customerMobile.value),
             items: [...cart.items],
         };
         
-        const orderInfo = await addOrder(order);
-        
-        if (printReceipt.checked) {
-            const paid = (result.paid ?? result.payable).toFixed(2);
-            const change = (result.change ?? new Decimal(0)).toFixed(2);
-            await saveReceipt(makeReceipts(orderInfo, order, paid, change), orderInfo.order_id);
+        let orderInfo: OrderInfo;
+        try {
+            orderInfo = await addOrder(order);
+        } catch (err) {
+            // The sale was NOT saved. Keep the cart so the cashier can fix it and try again.
+            alert(err);
+            return;
         }
         
+        // From here the sale IS saved in the database. Empty the cart right away, so a
+        // problem with the receipt can never lead to the same bill being sold twice.
+        const paid = (result.paid ?? result.payable).toFixed(2);
+        const change = (result.change ?? new Decimal(0)).toFixed(2);
         cart.clear();
         closeCheckout();
-    } catch (err) {
-        alert(err);
+        
+        if (printReceipt.checked) {
+            try {
+                await saveReceipt(await makeReceipts(orderInfo, order, paid, change), orderInfo.order_id);
+            } catch (err) {
+                alert(`Bill #${orderInfo.order_id} was saved, but its receipt could not be written: ${err}`);
+            }
+        }
     } finally {
         saving = false;
         resetCheckout();
