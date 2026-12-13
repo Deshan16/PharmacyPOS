@@ -10,9 +10,14 @@ use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use sqlx::MySqlPool;
 use tauri::State;
 
+/// `Users.full_name` is VARCHAR(100).
+const MAX_FULL_NAME: usize = 100;
+
 /// Payload received from the frontend when creating a new user account.
 #[derive(serde::Deserialize)]
 pub struct NewUser {
+    /// The person's real name, shown on receipts and expense lists (1 to 100 characters).
+    pub full_name: String,
     /// Unique login username for the new account.
     pub username: String,
     /// Plaintext password to be hashed with Argon2 before database storage.
@@ -43,7 +48,7 @@ pub struct NewUser {
 #[tauri::command]
 pub async fn login(pool: State<'_, MySqlPool>, session: State<'_, Session>, username: String, password: String) -> Result<Option<CurrentUser>, AppErrors> {
     let user = sqlx::query_as::<_, CurrentUser>("
-            SELECT user_id, username, password_hash, role FROM Users WHERE username = ?;
+            SELECT user_id, username, full_name, password_hash, role FROM Users WHERE username = ?;
         ")
         .bind(&username)
         .fetch_optional(pool.inner())
@@ -123,11 +128,12 @@ fn verify_password(password_text: &String, password_hash: &String) -> bool {
 ///
 /// * `pool` - Shared MySQL connection pool managed by Tauri state.
 /// * `session` - Current user session state used to verify admin privileges.
-/// * `user` - [`NewUser`] payload containing username, plaintext password, and role.
+/// * `user` - [`NewUser`] payload containing full name, username, plaintext password, and role.
 ///
 /// # Errors
 ///
 /// * Returns an authorization error from [`require_admin`] if the user is not an admin.
+/// * Returns [`AppErrors::InvalidInput`] if the full name is empty or longer than 100 characters.
 /// * Returns [`AppErrors::FailedToHashTheText`] if password hashing fails.
 /// * Returns [`AppErrors::FailedToGetDataFromDatabase`] if acquiring a transaction fails.
 /// * Returns [`AppErrors::FailedToUpdateDatabase`] if inserting the user or committing the transaction fails.
@@ -135,14 +141,23 @@ fn verify_password(password_text: &String, password_hash: &String) -> bool {
 pub async fn add_user(pool: State<'_, MySqlPool>, session: State<'_, Session>, user: NewUser) -> Result<(), AppErrors> {
     require_admin(&session)?;
     
+    let full_name = user.full_name.trim().to_string();
+    if full_name.is_empty() {
+        return Err(AppErrors::InvalidInput("Enter the full name.".to_string()));
+    }
+    if full_name.chars().count() > MAX_FULL_NAME {
+        return Err(AppErrors::InvalidInput("The full name is too long (100 characters at most).".to_string()));
+    }
+    
     let password_hash = hash_password(&user.password)?;
     let mut tx = pool.begin().await.map_err(|err| AppErrors::FailedToGetDataFromDatabase(err.to_string()))?;
     
     sqlx::query("
-            INSERT INTO Users (username, password_hash, role) VALUES
-            (?, ?, ?)
+            INSERT INTO Users (username, full_name, password_hash, role) VALUES
+            (?, ?, ?, ?)
         ")
         .bind(user.username)
+        .bind(full_name)
         .bind(password_hash)
         .bind(user.role)
         .execute(&mut *tx)
@@ -171,7 +186,7 @@ pub async fn add_user(pool: State<'_, MySqlPool>, session: State<'_, Session>, u
 pub async fn get_all_users(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<CurrentUser>, AppErrors> {
     require_admin(&session)?;
     sqlx::query_as("
-            SELECT user_id, username, password_hash, role FROM Users;
+            SELECT user_id, username, full_name, password_hash, role FROM Users;
         ")
         .fetch_all(pool.inner())
         .await

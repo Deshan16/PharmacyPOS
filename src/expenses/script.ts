@@ -15,6 +15,8 @@ interface ExpenseRow {
     price: string,
     note: string | null,
     exp_time: string,
+    /** Full name (or username) of who recorded it; `null` for expenses saved before this was tracked. */
+    added_by: string | null,
 }
 
 interface ExpensesDay {
@@ -197,7 +199,7 @@ async function loadDay(): Promise<void> {
 
 function renderDay(day: ExpensesDay): void {
     const today = isToday(viewDate);
-    todayHint.textContent = `Recorded for today, ${formatDay(new Date())}`;
+    todayHint.textContent = `Recorded for today, ${formatDay(new Date())}, by ${user.full_name?.trim() || user.username}`;
     dayLabel.textContent = today ? `Today, ${formatDay(viewDate)}` : formatDay(viewDate);
     nextButton.disabled = today;                           // nothing to see after today
     
@@ -224,6 +226,10 @@ function renderDay(day: ExpensesDay): void {
             itemNote.title = expense.note;
             itemCell.appendChild(itemNote);
         }
+        
+        const byCell = row.insertCell();
+        byCell.className = "by_cell";
+        byCell.textContent = expense.added_by ?? "-";
         
         const priceCell = row.insertCell();
         priceCell.className = "num";

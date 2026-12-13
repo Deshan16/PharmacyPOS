@@ -19,6 +19,8 @@ type Role = "admin" | "pharmacist";
  * Payload sent to the backend `add_user` command when registering a new user account.
  */
 interface NewUser {
+    /** The person's real name (1–100 characters), shown on receipts and expense lists. */
+    full_name: string,
     /** Unique login username (3–32 characters: letters, numbers, `.`, `_`, or `-`). */
     username: string,
     /** Plaintext password (8–128 characters, must differ from `username`). */
@@ -35,6 +37,7 @@ if (!isAdmin(user)) {
 }
 
 const form = mustGet<HTMLFormElement>("#user_form");
+const fullNameInput = mustGet<HTMLInputElement>("#full_name");
 const nameInput = mustGet<HTMLInputElement>("#user_name");
 const roleSelect = mustGet<HTMLSelectElement>("#role");
 const passwordInput = mustGet<HTMLInputElement>("#password");
@@ -47,11 +50,13 @@ const userCount = mustGet<HTMLSpanElement>("#user_count");
 const usersEmpty = mustGet<HTMLParagraphElement>("#users_empty");
 
 const errors = {
+    fullName: mustGet<HTMLElement>("#err_full_name"),
     name: mustGet<HTMLElement>("#err_user_name"),
     password: mustGet<HTMLElement>("#err_password"),
     confirm: mustGet<HTMLElement>("#err_confirm"),
 };
 
+const FULL_NAME_MAX = 100;
 const NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
 const NAME_MIN = 3;
 const NAME_MAX = 32;
@@ -95,6 +100,18 @@ function listUsers(): Promise<CurrentUser[]> {
  * @returns Number of Unicode code points in `text`.
  */
 const length = (text: string): number => Array.from(text).length;
+
+/**
+ * Validates the person's full name: required, at most `FULL_NAME_MAX` characters.
+ *
+ * @param fullName - Trimmed full name candidate to validate.
+ * @returns A validation error message, or `null` if `fullName` is valid.
+ */
+function fullNameProblem(fullName: string): string | null {
+    if (fullName === "") return "Enter the full name";
+    if (length(fullName) > FULL_NAME_MAX) return `Full name must be ${FULL_NAME_MAX} characters at most`;
+    return null;
+}
 
 /**
  * Validates a proposed username against length (`NAME_MIN`..=`NAME_MAX`) and allowed-character rules.
@@ -154,6 +171,7 @@ function setFieldError(input: HTMLInputElement, errorEl: HTMLElement, message: s
 function updateRules(): void {
     const name = nameInput.value.trim();
     const ruleState: Record<string, boolean> = {
+        full: fullNameProblem(fullNameInput.value.trim()) === null,
         name: nameProblem(name) === null,
         length: length(passwordInput.value) >= PASSWORD_MIN,
         match: passwordInput.value !== "" && passwordInput.value === confirmInput.value,
@@ -170,23 +188,27 @@ function updateRules(): void {
  * @returns A sanitized {@link NewUser} payload if all fields pass validation, or `null` otherwise.
  */
 function validateForm(): NewUser | null {
+    const fullName = fullNameInput.value.trim();
     const name = nameInput.value.trim();
     const password = passwordInput.value;
     
+    const fullNameError = fullNameProblem(fullName);
     const nameError = nameProblem(name);
     const passwordError = passwordProblem(password, name);
     const confirmError = confirmProblem(password, confirmInput.value);
     
+    setFieldError(fullNameInput, errors.fullName, fullNameError);
     setFieldError(nameInput, errors.name, nameError);
     setFieldError(passwordInput, errors.password, passwordError);
     setFieldError(confirmInput, errors.confirm, confirmError);
     
-    if (nameError) nameInput.focus();
+    if (fullNameError) fullNameInput.focus();
+    else if (nameError) nameInput.focus();
     else if (passwordError) passwordInput.focus();
     else if (confirmError) confirmInput.focus();
     
-    if (nameError || passwordError || confirmError) return null;
-    return { username: name, password: password, role: roleSelect.value as Role };
+    if (fullNameError || nameError || passwordError || confirmError) return null;
+    return { full_name: fullName, username: name, password: password, role: roleSelect.value as Role };
 }
 
 
@@ -214,6 +236,7 @@ function clearMessage(): void {
  * Clears inline validation errors and `.invalid` styling across all user form inputs.
  */
 function clearFieldErrors(): void {
+    setFieldError(fullNameInput, errors.fullName, null);
     setFieldError(nameInput, errors.name, null);
     setFieldError(passwordInput, errors.password, null);
     setFieldError(confirmInput, errors.confirm, null);
@@ -234,6 +257,7 @@ async function loadUsers(): Promise<void> {
         
         users.forEach((u) => {
             const row = usersBody.insertRow();
+            row.insertCell().textContent = u.full_name ?? "-";       // old accounts may have none yet
             row.insertCell().textContent = u.username;
             
             const chip = document.createElement("span");
@@ -281,8 +305,8 @@ form.addEventListener("submit", async (event: SubmitEvent) => {
         confirmInput.type = "password";
         toggleButton.textContent = "Show";
         updateRules();
-        showMessage(`User ${newUser.username} was added`, false);
-        nameInput.focus();
+        showMessage(`User ${newUser.username} (${newUser.full_name}) was added`, false);
+        fullNameInput.focus();
         await loadUsers();
     } catch (err) {
         // e.g. "That user name is already taken". The fields stay filled so the admin can fix them.

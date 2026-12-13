@@ -99,7 +99,7 @@ pub struct OrderInfo {
     pub order_date: String,
     /// Local server time formatted as `HH:MM:SS`.
     pub order_time: String,
-    /// Username of the signed-in user who made the sale (printed on the receipt).
+    /// Full name (or username if none is saved) of the signed-in user who made the sale. Printed on the receipt.
     pub cashier: String
 }
 
@@ -326,6 +326,6 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         order_id,
         order_date: now.format("%Y-%m-%d").to_string(),
         order_time: now.format("%H:%M:%S").to_string(),
-        cashier: user.username
+        cashier: user.display_name().to_string()
     })
 }

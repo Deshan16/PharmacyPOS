@@ -20,6 +20,12 @@
             <h2 class="panel_title">Add a user</h2>
             
             <label class="field">
+                <span>Full name</span>
+                <input type="text" id="full_name" maxlength="100" placeholder="e.g. Nimal Perera" autocomplete="off">
+                <small class="field_error" id="err_full_name" hidden></small>
+            </label>
+            
+            <label class="field">
                 <span>User name</span>
                 <input type="text" id="user_name" autocomplete="off" spellcheck="false">
                 <small class="field_error" id="err_user_name" hidden></small>
@@ -50,6 +56,7 @@
             
             <!-- the script adds the class "ok" to each rule as it is met -->
             <ul class="rules" id="rules">
+                <li data-rule="full">Full name entered</li>
                 <li data-rule="name">User name: 3 to 32 letters, numbers, . _ or -</li>
                 <li data-rule="length">Password: at least 8 characters</li>
                 <li data-rule="match">Both passwords match</li>
@@ -70,16 +77,12 @@
                 <table>
                     <thead>
                         <tr>
+                            <th>Full name</th>
                             <th>User name</th>
                             <th>Role</th>
                         </tr>
                     </thead>
-                    <tbody id="users_body">
-                        <!-- sample rows: replaced by the script -->
-                        <tr><td>admin</td><td><span class="role_chip admin">admin</span></td></tr>
-                        <tr><td>ph1</td><td><span class="role_chip">pharmacist</span></td></tr>
-                        <tr><td>ph2</td><td><span class="role_chip">pharmacist</span></td></tr>
-                    </tbody>
+                    <tbody id="users_body"></tbody>
                 </table>
                 <p class="empty" id="users_empty" hidden>No users yet.</p>
             </div>

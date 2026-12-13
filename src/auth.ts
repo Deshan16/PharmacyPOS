@@ -11,8 +11,12 @@ import { invoke } from "@tauri-apps/api/core";
  * Represents the currently authenticated user returned by the Tauri backend.
  */
 export interface CurrentUser {
-    /** Unique username of the signed-in user. */
+    /** Unique ID of the signed-in user. */
+	user_id: number,
+    /** username of the signed-in user. */
     username: string,
+    /** The person's real name; `null` for an account that has none saved yet. */
+    full_name: string | null,
     /** Assigned authorization role determining access permissions. */
     role: "admin" | "pharmacist",
 }

@@ -13,12 +13,25 @@ pub struct CurrentUser {
     pub user_id: i64,
     /// Unique login username of the user.
     pub username: String,
+    /// The person's real name. `None` for an account that has no full name saved yet.
+    pub full_name: Option<String>,
     /// Cryptographically hashed password stored in the database for credential verification.
     /// Excluded from serialization so password hashes are never exposed to the frontend.
     #[serde(skip_serializing)]
     pub password_hash: String,
     /// Access role assigned to the user (e.g., `"admin"`, `"pharmacist"`).
     pub role: String,
+}
+
+impl CurrentUser {
+    /// The name to show to people (receipts, expense lists): the full name, or the username
+    /// when no full name is saved.
+    pub fn display_name(&self) -> &str {
+        self.full_name.as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&self.username)
+    }
 }
 
 /// Thread-safe wrapper holding the optional [`CurrentUser`] in Tauri managed state.

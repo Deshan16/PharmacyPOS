@@ -1,13 +1,13 @@
 //! Daily business expenses (stock bought for the shop, bills, repairs). Admin only.
 //!
-//! Every expense belongs to the day it was recorded. Needs these columns on `expens`
-//! (see the SQL in the chat): `exp_date`, `exp_time` and `added_by`.
+//! Every expense belongs to the day it was recorded and remembers which user recorded it
+//! (`Expens.user_id`, added by migration 0009).
 
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
 use sqlx::MySqlPool;
 use tauri::State;
-use crate::session::{Session, require_admin};
+use crate::session::{Session, current_user, require_admin};
 use crate::error::AppErrors;
 
 
@@ -32,6 +32,9 @@ pub struct ExpenseRow {
     pub note: Option<String>,
     /// "14:05"
     pub exp_time: String,
+    /// Full name (or username) of the user who recorded it. `None` for expenses saved before
+    /// the app started remembering this.
+    pub added_by: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -50,8 +53,8 @@ pub struct ExpensesDay {
 #[tauri::command]
 pub async fn add_expense(pool: State<'_, MySqlPool>, session: State<'_, Session>, expense: NewExpense) -> Result<(), AppErrors> {
     require_admin(&session)?;
-    // let added_by = session.0.lock().unwrap().as_ref().map(|u| u.username.clone()).unwrap_or_default();
-    insert_expense(pool.inner(), Local::now().naive_local(), expense).await
+    let user = current_user(&session)?;
+    insert_expense(pool.inner(), Local::now().naive_local(), user.user_id, expense).await
 }
 
 /// The expenses of one day (`date` is "YYYY-MM-DD"). Admin only.
@@ -101,19 +104,20 @@ fn validate(expense: &NewExpense) -> Result<(String, Option<String>), AppErrors>
     Ok((name.to_string(), note.map(str::to_string)))
 }
 
-/// Validates the expense and saves it under the date and time of `now`.
-pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, expense: NewExpense) -> Result<(), AppErrors> {
+/// Validates the expense and saves it under the date and time of `now`, recorded by `user_id`.
+pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, expense: NewExpense) -> Result<(), AppErrors> {
     let (name, note) = validate(&expense)?;
     
     sqlx::query("
-            INSERT INTO Expens (name, price, note, exp_date, exp_time)
-            VALUES (?, ?, ?, ?, ?);
+            INSERT INTO Expens (name, price, note, exp_date, exp_time, user_id)
+            VALUES (?, ?, ?, ?, ?, ?);
         ")
         .bind(name)
         .bind(expense.price)
         .bind(note)
         .bind(now.date())
         .bind(now.time())
+        .bind(user_id)
         .execute(pool)
         .await
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
@@ -123,10 +127,12 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, expense: NewEx
 /// Every expense of one day, newest first, with the day's total.
 pub async fn expenses_on(pool: &MySqlPool, date: NaiveDate) -> Result<ExpensesDay, AppErrors> {
     let expenses = sqlx::query_as::<_, ExpenseRow>("
-            SELECT exp_id, name, price, note, TIME_FORMAT(exp_time, '%H:%i') AS exp_time
-            FROM Expens
-            WHERE exp_date = ?
-            ORDER BY exp_time DESC, exp_id DESC;
+            SELECT e.exp_id, e.name, e.price, e.note, TIME_FORMAT(e.exp_time, '%H:%i') AS exp_time,
+                   COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS added_by
+            FROM Expens e
+            LEFT JOIN Users u ON u.user_id = e.user_id
+            WHERE e.exp_date = ?
+            ORDER BY e.exp_time DESC, e.exp_id DESC;
         ")
         .bind(date)
         .fetch_all(pool)

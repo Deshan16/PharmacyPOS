@@ -74,6 +74,7 @@
 .table_box { max-height: 380px; }
 td { vertical-align: top; }
 .item_name { display: block; font-weight: 550; }
+.by_cell { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .item_note { display: block; max-width: 300px; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
 .delete_btn {
