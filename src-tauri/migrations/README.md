@@ -10,5 +10,9 @@ Rules
 4. Back up before the first run on a real shop database:
    `mysqldump -u <user> -p <database> > backup.sql`
 
-`0001` is kept free for the baseline (the tables that existed before migrations).
-New installs need it; see the notes next to the migration setup.
+`0001_baseline.sql` builds the original tables on a brand new database. On the shop's existing
+database every statement is `CREATE TABLE IF NOT EXISTS`, so it changes nothing there.
+It inserts no data: a new install still needs its first admin user created by hand.
+
+If a migration fails halfway, fix the database by hand, delete that migration's row from
+`_sqlx_migrations`, and start the app again.
