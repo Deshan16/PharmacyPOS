@@ -56,6 +56,7 @@ pub fn run() {
             sales::get_sales_summary,
             expenses::add_expense,
             expenses::list_expenses,
+            expenses::list_expenses_month,
             expenses::delete_expense,
             expenses::get_expense_settings,
             expenses::update_daily_check_limit

@@ -10,6 +10,9 @@ interface NewExpense {
     payment_method: "CASH" | "CHECK",
     check_issued_date: string | null,
     check_due_date: string | null,
+    company: string | null,
+    invoice_number: string | null,
+    check_number: string | null,
 }
 
 interface ExpenseRow {
@@ -22,6 +25,11 @@ interface ExpenseRow {
     payment_method: "CASH" | "CHECK",
     check_issued_date: string | null,
     check_due_date: string | null,
+    /** The day the expense was recorded, `YYYY-MM-DD`. */
+    exp_date: string,
+    company: string | null,
+    invoice_number: string | null,
+    check_number: string | null,
 }
 
 interface ExpensesDay {
@@ -30,9 +38,18 @@ interface ExpensesDay {
     expenses: ExpenseRow[],
 }
 
+interface ExpensesMonth {
+    year: number,
+    month: number,
+    total: string,
+    expenses: ExpenseRow[],
+}
+
 interface ExpenseSettings {
     daily_check_limit: string,
 }
+
+type View = "day" | "month";
 
 const user = await requireUser();
 if (!isAdmin(user)) {
@@ -42,9 +59,13 @@ if (!isAdmin(user)) {
 
 const form = mustGet<HTMLFormElement>("#expense_form");
 const nameInput = mustGet<HTMLInputElement>("#exp_name");
+const companyInput = mustGet<HTMLInputElement>("#exp_company");
+const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
 const priceInput = mustGet<HTMLInputElement>("#exp_price");
 const paymentMethodInput = mustGet<HTMLSelectElement>("#exp_payment_method");
 const checkFields = mustGet<HTMLDivElement>("#check_fields");
+const checkNumberInput = mustGet<HTMLInputElement>("#check_number");
+const checkNumberError = mustGet<HTMLElement>("#err_check_number");
 const issuedDateInput = mustGet<HTMLInputElement>("#check_issued_date");
 const dueDateInput = mustGet<HTMLInputElement>("#check_due_date");
 const issuedDateError = mustGet<HTMLElement>("#err_issued_date");
@@ -63,21 +84,36 @@ const limitInput = mustGet<HTMLInputElement>("#daily_check_limit_input");
 const limitDisplay = mustGet<HTMLElement>("#daily_check_limit_display");
 const limitError = mustGet<HTMLElement>("#err_limit");
 const limitMessage = mustGet<HTMLElement>("#limit_msg");
+const editLimitButton = mustGet<HTMLButtonElement>("#edit_limit");
 const saveLimitButton = mustGet<HTMLButtonElement>("#save_limit");
+const cancelLimitButton = mustGet<HTMLButtonElement>("#cancel_limit");
 
-const prevButton = mustGet<HTMLButtonElement>("#day_prev");
-const nextButton = mustGet<HTMLButtonElement>("#day_next");
-const dayLabel = mustGet<HTMLSpanElement>("#day_label");
+const tabs = document.querySelectorAll<HTMLButtonElement>(".tab");
+const dayPanel = mustGet<HTMLElement>("#day_panel");
+const monthPanel = mustGet<HTMLElement>("#month_panel");
+const prevButton = mustGet<HTMLButtonElement>("#period_prev");
+const nextButton = mustGet<HTMLButtonElement>("#period_next");
+const periodLabel = mustGet<HTMLSpanElement>("#period_label");
+
 const totalSpent = mustGet<HTMLElement>("#total_spent");
 const expenseCount = mustGet<HTMLElement>("#expense_count");
 const expensesBody = mustGet<HTMLTableSectionElement>("#expenses_body");
 const emptyMessage = mustGet<HTMLElement>("#expenses_empty");
 
+const monthTotal = mustGet<HTMLElement>("#month_total");
+const monthCount = mustGet<HTMLElement>("#month_count");
+const monthBody = mustGet<HTMLTableSectionElement>("#month_body");
+const monthEmpty = mustGet<HTMLElement>("#month_empty");
+
 const NAME_MAX = 400;
 const NOTE_MAX = 2000;
+const CHECK_NUMBER_MAX = 30;
 const PRICE_MAX = new Decimal("99999999.99");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+let view: View = "day";
+/** The day shown in the Day view; the Month view shows the month that contains it. */
 let viewDate = new Date();
 let requestCounter = 0;
 let saving = false;
@@ -94,6 +130,10 @@ function addExpense(expense: NewExpense): Promise<void> {
 
 function listExpenses(date: string): Promise<ExpensesDay> {
     return invoke<ExpensesDay>("list_expenses", { date: date });
+}
+
+function listExpensesMonth(date: string): Promise<ExpensesMonth> {
+    return invoke<ExpensesMonth>("list_expenses_month", { date: date });
 }
 
 function deleteExpense(expId: number): Promise<void> {
@@ -117,12 +157,18 @@ function formatMoney(value: Decimal): string {
 
 const toIso = (d: Date): string => d.toLocaleDateString("sv-SE");
 const formatDay = (d: Date): string => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+const formatMonth = (d: Date): string => `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
 const formatIsoDay = (value: string | null): string => {
     if (!value) return "—";
     const [year, month, day] = value.split("-").map(Number);
     return formatDay(new Date(year, month - 1, day));
 };
 const isToday = (d: Date): boolean => toIso(d) === toIso(new Date());
+const isThisMonth = (d: Date): boolean => {
+    const now = new Date();
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+};
+const plural = (count: number): string => `${count} expense${count === 1 ? "" : "s"}`;
 
 function parseDecimal(text: string): Decimal | null {
     try {
@@ -130,6 +176,12 @@ function parseDecimal(text: string): Decimal | null {
     } catch {
         return null;
     }
+}
+
+/** Trimmed text, or `null` when it is blank. */
+function optionalText(text: string): string | null {
+    const value = text.trim();
+    return value === "" ? null : value;
 }
 
 function setFieldError(input: HTMLInputElement, errorEl: HTMLElement, message: string | null): void {
@@ -168,6 +220,7 @@ function validateForm(): NewExpense | null {
     const name = nameInput.value.trim();
     const price = parseDecimal(priceInput.value);
     const paymentMethod = paymentMethodInput.value as "CASH" | "CHECK";
+    const checkNumber = checkNumberInput.value.trim();
 
     let nameProblem: string | null = null;
     if (name === "") nameProblem = "Enter what the money was spent on";
@@ -178,9 +231,12 @@ function validateForm(): NewExpense | null {
     else if (price.lte(0)) priceProblem = "Amount must be more than 0";
     else if (price.gt(PRICE_MAX)) priceProblem = "Amount is too large";
 
+    let checkNumberProblem: string | null = null;
     let issuedProblem: string | null = null;
     let dueProblem: string | null = null;
     if (paymentMethod === "CHECK") {
+        if (checkNumber === "") checkNumberProblem = "Enter the check number";
+        else if (Array.from(checkNumber).length > CHECK_NUMBER_MAX) checkNumberProblem = `The check number is too long (${CHECK_NUMBER_MAX} characters at most)`;
         if (!issuedDateInput.value) issuedProblem = "Select the check issued date";
         if (!dueDateInput.value) dueProblem = "Select the check due date";
         else if (issuedDateInput.value && dueDateInput.value < issuedDateInput.value) dueProblem = "Due date cannot be before the issued date";
@@ -188,23 +244,28 @@ function validateForm(): NewExpense | null {
 
     setFieldError(nameInput, nameError, nameProblem);
     setFieldError(priceInput, priceError, priceProblem);
+    setFieldError(checkNumberInput, checkNumberError, checkNumberProblem);
     setFieldError(issuedDateInput, issuedDateError, issuedProblem);
     setFieldError(dueDateInput, dueDateError, dueProblem);
 
     if (nameProblem) nameInput.focus();
     else if (priceProblem) priceInput.focus();
+    else if (checkNumberProblem) checkNumberInput.focus();
     else if (issuedProblem) issuedDateInput.focus();
     else if (dueProblem) dueDateInput.focus();
-    if (nameProblem || priceProblem || issuedProblem || dueProblem || price === null) return null;
+    if (nameProblem || priceProblem || checkNumberProblem || issuedProblem || dueProblem || price === null) return null;
 
-    const note = noteInput.value.trim();
+    const isCheck = paymentMethod === "CHECK";
     return {
         name: name,
         price: price.toFixed(2),
-        note: note === "" ? null : note,
+        note: optionalText(noteInput.value),
         payment_method: paymentMethod,
-        check_issued_date: paymentMethod === "CHECK" ? issuedDateInput.value : null,
-        check_due_date: paymentMethod === "CHECK" ? dueDateInput.value : null,
+        check_issued_date: isCheck ? issuedDateInput.value : null,
+        check_due_date: isCheck ? dueDateInput.value : null,
+        company: optionalText(companyInput.value),
+        invoice_number: optionalText(invoiceInput.value),
+        check_number: isCheck ? checkNumber : null,
     };
 }
 
@@ -213,6 +274,7 @@ paymentMethodInput.addEventListener("change", () => {
     checkFields.hidden = !isCheck;
     if (isCheck && !issuedDateInput.value) issuedDateInput.value = toIso(new Date());
     if (isCheck && !dueDateInput.value) dueDateInput.value = issuedDateInput.value;
+    checkNumberError.hidden = true;
     issuedDateError.hidden = true;
     dueDateError.hidden = true;
 });
@@ -226,6 +288,7 @@ form.addEventListener("input", () => {
     formMessage.hidden = true;
     setFieldError(nameInput, nameError, null);
     setFieldError(priceInput, priceError, null);
+    setFieldError(checkNumberInput, checkNumberError, null);
     noteCount.textContent = `${Array.from(noteInput.value).length} / ${NOTE_MAX}`;
 });
 
@@ -249,7 +312,8 @@ form.addEventListener("submit", async (event: SubmitEvent) => {
         showMessage(`${expense.name} was added`, false);
         nameInput.focus();
         viewDate = new Date();
-        await loadDay();
+        updatePeriodBar();
+        await reload();
     } catch (err) {
         showMessage(String(err), true);
     } finally {
@@ -258,13 +322,52 @@ form.addEventListener("submit", async (event: SubmitEvent) => {
     }
 });
 
-/* ---------- daily check limit ---------- */
+/* ---------- daily check limit: locked until "Edit limit" is clicked ---------- */
+
+function setLimitError(problem: string | null): void {
+    limitError.hidden = problem === null;
+    limitError.textContent = problem ?? "";
+    limitInput.classList.toggle("invalid", problem !== null);
+}
+
+/** `true`: the input is unlocked and Save / Cancel show. `false`: locked, only "Edit limit" shows. */
+function setLimitEditing(editing: boolean): void {
+    limitInput.disabled = !editing;
+    editLimitButton.hidden = editing;
+    saveLimitButton.hidden = !editing;
+    cancelLimitButton.hidden = !editing;
+    if (editing) {
+        limitMessage.hidden = true;
+        limitInput.focus();
+        limitInput.select();
+    } else {
+        setLimitError(null);
+    }
+}
+
+function cancelLimitEdit(): void {
+    if (savingLimit) return;
+    renderLimit();                 // forget whatever was typed
+    setLimitEditing(false);
+}
+
+editLimitButton.addEventListener("click", () => setLimitEditing(true));
+cancelLimitButton.addEventListener("click", cancelLimitEdit);
 
 limitInput.addEventListener("input", () => filterAmount(limitInput));
+limitInput.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        cancelLimitEdit();
+    } else if (event.key === "Enter") {
+        event.preventDefault();
+        limitForm.requestSubmit();
+    }
+});
 
 limitForm.addEventListener("submit", async (event: SubmitEvent) => {
     event.preventDefault();
-    if (savingLimit) return;
+    if (savingLimit || limitInput.disabled) return;
 
     const limit = parseDecimal(limitInput.value);
     let problem: string | null = null;
@@ -273,24 +376,25 @@ limitForm.addEventListener("submit", async (event: SubmitEvent) => {
     else if (limit.gt(PRICE_MAX)) problem = "The limit is too large";
     else if (limit.decimalPlaces() > 2) problem = "Use no more than 2 decimal places";
 
-    limitError.hidden = problem === null;
-    limitError.textContent = problem ?? "";
-    limitInput.classList.toggle("invalid", problem !== null);
+    setLimitError(problem);
     if (problem || limit === null) return;
 
     savingLimit = true;
     saveLimitButton.disabled = true;
+    cancelLimitButton.disabled = true;
     limitMessage.hidden = true;
     try {
         await updateDailyCheckLimit(limit.toFixed(2));
         dailyCheckLimit = limit;
         renderLimit();
+        setLimitEditing(false);                      // saved: lock it again
         showLimitMessage("Daily check limit updated", false);
     } catch (err) {
-        showLimitMessage(String(err), true);
+        showLimitMessage(String(err), true);         // stay unlocked so it can be fixed
     } finally {
         savingLimit = false;
         saveLimitButton.disabled = false;
+        cancelLimitButton.disabled = false;
     }
 });
 
@@ -302,6 +406,105 @@ async function loadSettings(): Promise<void> {
     } catch (err) {
         showLimitMessage(String(err), true);
     }
+}
+
+/* ---------- the nav bar: Day | Month ---------- */
+
+/** Label and arrows of the nav bar. Works from `view` and `viewDate` alone, so it can run before data arrives. */
+function updatePeriodBar(): void {
+    if (view === "day") {
+        const today = isToday(viewDate);
+        periodLabel.textContent = today ? `Today, ${formatDay(viewDate)}` : formatDay(viewDate);
+        nextButton.disabled = today;
+        prevButton.setAttribute("aria-label", "Previous day");
+        nextButton.setAttribute("aria-label", "Next day");
+    } else {
+        const current = isThisMonth(viewDate);
+        periodLabel.textContent = formatMonth(viewDate);
+        nextButton.disabled = current;
+        prevButton.setAttribute("aria-label", "Previous month");
+        nextButton.setAttribute("aria-label", "Next month");
+    }
+}
+
+function setView(next: View): void {
+    view = next;
+    tabs.forEach((tab) => {
+        const active = tab.getAttribute("data-view") === next;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", String(active));
+    });
+    dayPanel.hidden = next !== "day";
+    monthPanel.hidden = next !== "month";
+    formMessage.hidden = true;
+    updatePeriodBar();
+    void reload();
+}
+
+tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+        const next = tab.getAttribute("data-view") as View;
+        if (next !== view) setView(next);
+    });
+});
+
+prevButton.addEventListener("click", () => {
+    formMessage.hidden = true;
+    if (view === "day") {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() - 1);
+    } else {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
+    }
+    updatePeriodBar();
+    void reload();
+});
+
+nextButton.addEventListener("click", () => {
+    if (nextButton.disabled) return;
+    formMessage.hidden = true;
+    if (view === "day") {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + 1);
+    } else {
+        const target = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1);
+        viewDate = isThisMonth(target) ? new Date() : target;     // landing on this month means "today"
+    }
+    updatePeriodBar();
+    void reload();
+});
+
+function reload(): Promise<void> {
+    return view === "day" ? loadDay() : loadMonth();
+}
+
+/* ---------- table cells shared by both views ---------- */
+
+/** "Item" cell: what it was for, and the note under it. */
+function itemCell(row: HTMLTableRowElement, expense: ExpenseRow, extraLine: string | null): void {
+    const cell = row.insertCell();
+    const itemName = document.createElement("span");
+    itemName.className = "item_name";
+    itemName.textContent = expense.name;
+    cell.appendChild(itemName);
+
+    if (extraLine) {
+        const meta = document.createElement("span");
+        meta.className = "item_meta";
+        meta.textContent = extraLine;
+        cell.appendChild(meta);
+    }
+    if (expense.note) {
+        const itemNote = document.createElement("span");
+        itemNote.className = "item_note";
+        itemNote.textContent = expense.note;
+        itemNote.title = expense.note;
+        cell.appendChild(itemNote);
+    }
+}
+
+function textCell(row: HTMLTableRowElement, text: string | null, className = ""): void {
+    const cell = row.insertCell();
+    cell.className = className || (text ? "" : "muted_cell");
+    cell.textContent = text ?? "—";
 }
 
 /* ---------- the day ---------- */
@@ -319,14 +522,10 @@ async function loadDay(): Promise<void> {
 
 function renderDay(day: ExpensesDay): void {
     const today = isToday(viewDate);
-    todayHint.textContent = `Recorded for today, ${formatDay(new Date())}, by ${user.full_name?.trim() || user.username}`;
-    dayLabel.textContent = today ? `Today, ${formatDay(viewDate)}` : formatDay(viewDate);
-    nextButton.disabled = today;
 
     totalSpent.textContent = formatMoney(new Decimal(day.total));
-    const count = day.expenses.length;
-    expenseCount.textContent = `${count} expense${count === 1 ? "" : "s"}`;
-    emptyMessage.hidden = count > 0;
+    expenseCount.textContent = plural(day.expenses.length);
+    emptyMessage.hidden = day.expenses.length > 0;
 
     disarmDelete();
     expensesBody.innerHTML = "";
@@ -334,18 +533,10 @@ function renderDay(day: ExpensesDay): void {
         const row = expensesBody.insertRow();
         row.insertCell().textContent = expense.exp_time;
 
-        const itemCell = row.insertCell();
-        const itemName = document.createElement("span");
-        itemName.className = "item_name";
-        itemName.textContent = expense.name;
-        itemCell.appendChild(itemName);
-        if (expense.note) {
-            const itemNote = document.createElement("span");
-            itemNote.className = "item_note";
-            itemNote.textContent = expense.note;
-            itemNote.title = expense.note;
-            itemCell.appendChild(itemNote);
-        }
+        // company and invoice number sit under the item name to keep this table narrow
+        const supplier = [expense.company, expense.invoice_number ? `Invoice ${expense.invoice_number}` : null]
+            .filter(Boolean).join(" · ");
+        itemCell(row, expense, supplier || null);
 
         const byCell = row.insertCell();
         byCell.className = "by_cell";
@@ -356,14 +547,15 @@ function renderDay(day: ExpensesDay): void {
         paymentBadge.className = `payment_badge ${expense.payment_method === "CHECK" ? "check" : "cash"}`;
         paymentBadge.textContent = expense.payment_method === "CHECK" ? "Check" : "Cash";
         paymentCell.appendChild(paymentBadge);
+        if (expense.check_number) {
+            const checkNo = document.createElement("span");
+            checkNo.className = "check_no";
+            checkNo.textContent = `No. ${expense.check_number}`;
+            paymentCell.appendChild(checkNo);
+        }
 
-        const issuedCell = row.insertCell();
-        issuedCell.className = "check_date";
-        issuedCell.textContent = formatIsoDay(expense.check_issued_date);
-
-        const dueCell = row.insertCell();
-        dueCell.className = "check_date";
-        dueCell.textContent = formatIsoDay(expense.check_due_date);
+        textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
+        textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
 
         const priceCell = row.insertCell();
         priceCell.className = "num";
@@ -371,6 +563,42 @@ function renderDay(day: ExpensesDay): void {
 
         const actionCell = row.insertCell();
         if (today) actionCell.appendChild(deleteButton(expense.exp_id));
+    });
+}
+
+/* ---------- the month ---------- */
+
+async function loadMonth(): Promise<void> {
+    const thisRequest = ++requestCounter;
+    try {
+        const month = await listExpensesMonth(toIso(viewDate));
+        if (thisRequest !== requestCounter) return;
+        renderMonth(month);
+    } catch (err) {
+        if (thisRequest === requestCounter) showMessage(String(err), true);
+    }
+}
+
+function renderMonth(month: ExpensesMonth): void {
+    monthTotal.textContent = formatMoney(new Decimal(month.total));
+    monthCount.textContent = plural(month.expenses.length);
+    monthEmpty.hidden = month.expenses.length > 0;
+
+    monthBody.innerHTML = "";
+    month.expenses.forEach((expense) => {
+        const row = monthBody.insertRow();
+        textCell(row, formatIsoDay(expense.exp_date), "check_date");
+        itemCell(row, expense, null);
+        textCell(row, expense.company);
+        textCell(row, expense.invoice_number);
+
+        const priceCell = row.insertCell();
+        priceCell.className = "num";
+        priceCell.textContent = formatMoney(new Decimal(expense.price));
+
+        textCell(row, expense.check_number);
+        textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
+        textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
     });
 }
 
@@ -413,20 +641,10 @@ function deleteButton(expId: number): HTMLButtonElement {
     return button;
 }
 
-/* ---------- day navigation ---------- */
+/* ---------- start ---------- */
 
-prevButton.addEventListener("click", () => {
-    formMessage.hidden = true;
-    viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() - 1);
-    void loadDay();
-});
-
-nextButton.addEventListener("click", () => {
-    if (isToday(viewDate)) return;
-    formMessage.hidden = true;
-    viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + 1);
-    void loadDay();
-});
-
+todayHint.textContent = `Recorded for today, ${formatDay(new Date())}, by ${user.full_name?.trim() || user.username}`;
+setLimitEditing(false);
+updatePeriodBar();
 await loadSettings();
 void loadDay();

@@ -43,9 +43,45 @@
 .check_fields[hidden] { display: none; }
 .check_limit_hint { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
 
+.day_panel[hidden] { display: none; }
 .day_head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.day_nav { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-weight: 600; }
-#day_label { min-width: 120px; text-align: center; }
+
+/* ---------- Day | Month nav bar (same look as the sales page) ---------- */
+.tabs_bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+}
+.tabs {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+.tab {
+    padding: 8px 18px;
+    background: none;
+    border: none;
+    border-radius: 9px;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s, background 0.2s, box-shadow 0.2s;
+}
+.tab:hover { color: var(--text); }
+.tab.active {
+    color: #fff;
+    background: var(--accent-grad);
+    box-shadow: 0 6px 16px -4px rgba(124,131,255,0.6), inset 0 1px 0 rgba(255,255,255,0.25);
+}
+.period_nav { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-weight: 600; }
+#period_label { min-width: 150px; text-align: center; }
 
 .total_card {
     display: flex;
@@ -66,6 +102,8 @@
 .limit_form { display: grid; grid-template-columns: minmax(130px, 1fr) auto; gap: 10px; align-items: end; }
 .limit_form .field { min-width: 0; }
 .limit_form .btn { min-height: 42px; white-space: nowrap; }
+.limit_form .btn[hidden] { display: none; }
+.limit_actions { display: flex; gap: 8px; }
 .limit_msg { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .limit_msg.error { color: #ff7587; }
 
@@ -82,6 +120,9 @@ td { vertical-align: top; }
 .payment_badge.cash { color: #80d6a0; background: rgba(64,180,112,0.12); border: 1px solid rgba(64,180,112,0.22); }
 .payment_badge.check { color: #aab0ff; background: rgba(124,131,255,0.13); border: 1px solid rgba(124,131,255,0.25); }
 .check_date { color: var(--muted); white-space: nowrap; font-size: 12px; }
+.item_meta { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.check_no { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.muted_cell { color: var(--muted); }
 
 .delete_btn {
     min-width: 30px;
@@ -105,4 +146,9 @@ td { vertical-align: top; }
     .check_limit_card { grid-template-columns: 1fr; }
     .limit_form { grid-template-columns: 1fr; }
     .day_head { align-items: flex-start; flex-direction: column; }
+    .limit_actions { flex-wrap: wrap; }
+    .tabs_bar { align-items: stretch; flex-direction: column; padding: 12px 14px; }
+    .tabs { width: 100%; }
+    .tab { flex: 1; padding: 9px 8px; }
+    .period_nav { justify-content: space-between; }
 }

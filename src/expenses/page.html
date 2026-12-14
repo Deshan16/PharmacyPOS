@@ -15,6 +15,18 @@
         <div class="title"><span>Expenses</span></div>
     </div>
 
+    <div class="tabs_bar">
+        <div class="tabs" role="tablist" aria-label="Expenses view">
+            <button type="button" class="tab active" role="tab" aria-selected="true" aria-controls="day_panel" id="tab_day" data-view="day">Day</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="month_panel" id="tab_month" data-view="month">Month</button>
+        </div>
+        <div class="period_nav">
+            <button type="button" class="icon_btn" id="period_prev" aria-label="Previous day">‹</button>
+            <span id="period_label">Today</span>
+            <button type="button" class="icon_btn" id="period_next" aria-label="Next day" disabled>›</button>
+        </div>
+    </div>
+
     <main class="expenses_page">
         <form class="expense_form" id="expense_form" novalidate autocomplete="off">
             <h2 class="panel_title">Add an expense</h2>
@@ -24,6 +36,16 @@
                 <span>What was it for</span>
                 <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Printer paper" autocomplete="off">
                 <small class="field_error" id="err_name" hidden></small>
+            </label>
+
+            <label class="field">
+                <span>Company <em>(optional)</em></span>
+                <input type="text" id="exp_company" maxlength="150" placeholder="Who was paid, e.g. Abc Pharma" autocomplete="off">
+            </label>
+
+            <label class="field">
+                <span>Invoice number <em>(optional)</em></span>
+                <input type="text" id="exp_invoice" maxlength="50" placeholder="e.g. INV-2041" autocomplete="off">
             </label>
 
             <label class="field">
@@ -44,6 +66,11 @@
 
             <div class="check_fields" id="check_fields" hidden>
                 <label class="field">
+                    <span>Check number</span>
+                    <input type="text" id="check_number" maxlength="30" placeholder="e.g. 004512" autocomplete="off">
+                    <small class="field_error" id="err_check_number" hidden></small>
+                </label>
+                <label class="field">
                     <span>Check issued date</span>
                     <input type="date" id="check_issued_date">
                     <small class="field_error" id="err_issued_date" hidden></small>
@@ -59,7 +86,7 @@
             <label class="field">
                 <span>Note <em>(optional)</em></span>
                 <textarea id="exp_note" rows="3" maxlength="2000"
-                    placeholder="Shop, bill number, who bought it..."></textarea>
+                    placeholder="Anything else worth remembering..."></textarea>
                 <small class="char_count" id="note_count">0 / 2000</small>
             </label>
 
@@ -68,14 +95,9 @@
             <button type="submit" class="btn btn_primary" id="submit_expense">Add expense</button>
         </form>
 
-        <section class="day_panel">
+        <section class="day_panel" id="day_panel" role="tabpanel" aria-labelledby="tab_day">
             <div class="day_head">
-                <h2 class="panel_title">Expenses</h2>
-                <div class="day_nav">
-                    <button type="button" class="icon_btn" id="day_prev" aria-label="Previous day">‹</button>
-                    <span id="day_label">Today</span>
-                    <button type="button" class="icon_btn" id="day_next" aria-label="Next day" disabled>›</button>
-                </div>
+                <h2 class="panel_title">Expenses for the day</h2>
             </div>
 
             <div class="total_card">
@@ -94,11 +116,15 @@
                 </div>
                 <form class="limit_form" id="limit_form" novalidate>
                     <label class="field">
-                        <span>Change limit (Rs.)</span>
-                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00">
+                        <span>Limit (Rs.)</span>
+                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00" disabled>
                         <small class="field_error" id="err_limit" hidden></small>
                     </label>
-                    <button type="submit" class="btn btn_primary" id="save_limit">Save limit</button>
+                    <div class="limit_actions">
+                        <button type="button" class="btn" id="edit_limit">Edit limit</button>
+                        <button type="submit" class="btn btn_primary" id="save_limit" hidden>Save limit</button>
+                        <button type="button" class="btn" id="cancel_limit" hidden>Cancel</button>
+                    </div>
                     <small class="limit_msg" id="limit_msg" hidden></small>
                 </form>
             </section>
@@ -120,6 +146,39 @@
                     <tbody id="expenses_body"></tbody>
                 </table>
                 <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
+            </div>
+        </section>
+
+        <section class="day_panel" id="month_panel" role="tabpanel" aria-labelledby="tab_month" hidden>
+            <div class="day_head">
+                <h2 class="panel_title">Expenses for the month</h2>
+            </div>
+
+            <div class="total_card">
+                <div>
+                    <span class="stat_label">Total spent this month</span>
+                    <span class="stat_value" id="month_total">Rs. 0.00</span>
+                </div>
+                <span class="count_badge" id="month_count">0 expenses</span>
+            </div>
+
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Item</th>
+                            <th>Company</th>
+                            <th>Invoice no.</th>
+                            <th class="num">Amount</th>
+                            <th>Check no.</th>
+                            <th>Check issued</th>
+                            <th>Check due</th>
+                        </tr>
+                    </thead>
+                    <tbody id="month_body"></tbody>
+                </table>
+                <p class="empty" id="month_empty" hidden>No expenses recorded for this month.</p>
             </div>
         </section>
     </main>
