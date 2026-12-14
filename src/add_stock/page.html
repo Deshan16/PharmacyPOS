@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,14 +9,15 @@
     <script type="module" src="script.ts"></script>
     <title>Add stock</title>
 </head>
+
 <body>
     <div class="top_bar">
         <div class="title"><span>Add stock</span></div>
     </div>
-    
+
     <main class="stock_page">
         <form class="stock_form" id="stock_form" novalidate>
-            
+
             <div class="field">
                 <span>Product</span>
                 <div class="product_row">
@@ -26,12 +28,12 @@
                     <button type="button" class="btn" id="search_product">Search</button>
                 </div>
             </div>
-            
+
             <label class="field">
                 <span>Batch number</span>
                 <input type="text" id="batch_number" placeholder="e.g. B2406A" autocomplete="off">
             </label>
-            
+
             <div class="field_grid">
                 <label class="field">
                     <span>Quantity</span>
@@ -39,32 +41,35 @@
                 </label>
                 <label class="field">
                     <span>Expiry date</span>
-                    <input type="text" id="expiry_date" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off" maxlength="10">
+                    <input type="text" id="expiry_date" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"
+                        maxlength="10">
                 </label>
                 <label class="field">
                     <span>Unit bought price</span>
-                    <input type="text" class="num" id="unit_bought_price" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                    <input type="text" class="num" id="unit_bought_price" inputmode="decimal" placeholder="0.00"
+                        autocomplete="off">
                 </label>
                 <label class="field">
                     <span>Unit sell price</span>
-                    <input type="text" class="num" id="unit_sell_price" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                    <input type="text" class="num" id="unit_sell_price" inputmode="decimal" placeholder="0.00"
+                        autocomplete="off">
                 </label>
             </div>
-            
+
             <p class="form_msg" id="form_msg" hidden></p>
-            
+
             <button type="submit" class="btn btn_primary" id="submit_stock">Add batch</button>
         </form>
     </main>
-    
+
     <div class="overlay" id="overlay" hidden></div>
-    
+
     <div class="search_window" id="search_window" hidden>
         <div class="search">
             <input type="text" id="search_text" placeholder="Type here to search" autocomplete="off">
             <button type="button" class="clear" id="clear" hidden>Clear</button>
         </div>
-        
+
         <div class="results_box" id="results_box" hidden>
             <table>
                 <thead>
@@ -82,4 +87,5 @@
         </div>
     </div>
 </body>
+
 </html>

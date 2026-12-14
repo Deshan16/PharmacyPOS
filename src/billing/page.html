@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,16 +9,15 @@
     <link rel="stylesheet" href="style.css">
     <script type="module" src="script.ts"></script>
 </head>
+
 <body>
     <div class="top_bar">
         <div class="nav_drawer">
             <button id="menu_btn" aria-label="Open menu">≡</button>
         </div>
-        <div class="title">
-            <span>Billing</span>
-        </div>
+        <div class="title"><span>Billing</span></div>
     </div>
-    
+
     <div class="billing_table">
         <table id="billing_table">
             <thead>
@@ -28,7 +28,7 @@
                     <th>Unit Price</th>
                     <th>Quantity</th>
                     <th>Total</th>
-                    <th data-admin-only ></th>
+                    <th data-admin-only></th>
                 </tr>
             </thead>
             <tbody></tbody>
@@ -38,27 +38,25 @@
                 </tr>
             </tfoot>
         </table>
-    </div>    
-    
+    </div>
+
     <div class="total_bar">
         <button class="btn btn_danger" id="cancel_order" disabled>Cancel order</button>
         <span class="total_label">Total</span>
         <span class="total_amount" id="grand_total">0.00</span>
         <button class="btn btn_primary" id="checkout" disabled>Checkout</button>
     </div>
-    
+
     <div class="search_window" hidden>
         <div class="search">
             <input type="text" id="search_text" placeholder="Type here to search">
             <button class="clear" id="clear" hidden>Clear</button>
         </div>
-        
         <div class="legend">
             <span class="legend_item critical">Low in stock + In Expiry Period</span>
             <span class="legend_item expiring">Expiring soon</span>
             <span class="legend_item low-stock">Low stock</span>
         </div>
-        
         <div class="search_table_box" hidden>
             <table class="search_table">
                 <thead>
@@ -74,7 +72,6 @@
                 <tbody></tbody>
             </table>
         </div>
-        
         <div class="search_batch_results" hidden>
             <table id="batch_table">
                 <thead>
@@ -91,29 +88,24 @@
             </table>
         </div>
     </div>
-    
+
     <div class="checkout_window" hidden>
         <div class="checkout_header">
             <span>Checkout</span>
             <button class="checkout_close" id="checkout_close" aria-label="Close checkout">✕</button>
         </div>
-        
         <div class="checkout_body">
-            <div class="summary_row">
-                <span>Items</span>
-                <span id="checkout_items">0</span>
-            </div>
-            
+            <div class="summary_row"><span>Items</span><span id="checkout_items">0</span></div>
             <label class="field">
                 <span>Customer name (optional)</span>
-                <input type="text" id="customer_name" class="text_left" maxlength="100" placeholder="Walk-In Customer" autocomplete="off">
+                <input type="text" id="customer_name" class="text_left" maxlength="100" placeholder="Walk-In Customer"
+                    autocomplete="off">
             </label>
-            
             <label class="field">
                 <span>Mobile number (optional)</span>
-                <input type="tel" id="customer_mobile" class="text_left" maxlength="20" inputmode="tel" placeholder="07X XXX XXXX" autocomplete="off">
+                <input type="tel" id="customer_mobile" class="text_left" maxlength="20" inputmode="tel"
+                    placeholder="07X XXX XXXX" autocomplete="off">
             </label>
-            
             <label class="field">
                 <span>Payment method</span>
                 <select id="payment_method">
@@ -122,99 +114,123 @@
                     <option value="qr">QR Payment</option>
                 </select>
             </label>
-            
             <label class="field">
                 <span>Amount paid</span>
                 <input type="text" id="amount_paid" min="0" step="0.01" placeholder="0.00">
             </label>
-            
-            <label class="check_row">
-                <input type="checkbox" id="discount_toggle">
-                <span>Add discount</span>
-            </label>
-            
+            <label class="check_row"><input type="checkbox" id="discount_toggle"><span>Add discount</span></label>
             <div class="discount_row" id="discount_row" hidden>
                 <select id="discount_type" aria-label="Discount type">
                     <option value="amount">Rs.</option>
                     <option value="percent">%</option>
                 </select>
-                <input type="text" id="discount_value" placeholder="0.00" inputmode="decimal" aria-label="Discount value">
+                <input type="text" id="discount_value" placeholder="0.00" inputmode="decimal"
+                    aria-label="Discount value">
             </div>
-            
-            <div class="summary_row" id="discount_summary_row" hidden>
-                <span>Discount</span>
-                <span id="checkout_discount">0.00</span>
-            </div>
-            
-            <div class="summary_row summary_total">
-                <span>Total</span>
-                <span id="checkout_total">0.00</span>
-            </div>
-            
-            <div class="summary_row change_row">
-                <span>Change</span>
-                <span id="change_amount">0.00</span>
-            </div>
-            
-            <label class="check_row">
-                <input type="checkbox" id="print_receipt" checked>
-                <span>Print receipt</span>
-            </label>
+            <div class="summary_row" id="discount_summary_row" hidden><span>Discount</span><span
+                    id="checkout_discount">0.00</span></div>
+            <div class="summary_row summary_total"><span>Total</span><span id="checkout_total">0.00</span></div>
+            <div class="summary_row change_row"><span>Change</span><span id="change_amount">0.00</span></div>
+            <label class="check_row"><input type="checkbox" id="print_receipt" checked><span>Print
+                    receipt</span></label>
         </div>
-        
         <div class="checkout_footer">
             <button class="btn btn_danger" id="cancel_checkout">Cancel checkout</button>
             <button class="btn btn_primary" id="next_customer" disabled>Next customer</button>
         </div>
     </div>
-    
+
     <div class="overlay"></div>
-    
+
     <div class="row_menu" id="row_menu" hidden>
         <button type="button" class="row_menu_item" data-action="edit">Edit</button>
         <button type="button" class="row_menu_item row_menu_danger" data-action="remove">Remove</button>
     </div>
-    
+
     <div class="confirm_box" id="cancel_confirm" role="alertdialog" aria-labelledby="confirm_title" hidden>
         <div class="confirm_body">
             <span class="confirm_title" id="confirm_title">Cancel this order?</span>
             <span class="confirm_text">All items will be removed from the bill.</span>
         </div>
-        
         <div class="confirm_footer">
             <button type="button" class="btn" id="confirm_no">Keep order</button>
             <button type="button" class="btn btn_danger" id="confirm_yes">Cancel order</button>
         </div>
     </div>
-    
+
     <div class="confirm_box" id="logout_confirm" role="alertdialog" aria-labelledby="logout_title" hidden>
         <div class="confirm_body">
             <span class="confirm_title" id="logout_title">Log out?</span>
             <span class="confirm_text">You will need to sign in again to continue.</span>
         </div>
-        
         <div class="confirm_footer">
             <button type="button" class="btn" id="logout_stay">Stay</button>
             <button type="button" class="btn btn_danger" id="logout_confirm_yes">Logout</button>
         </div>
     </div>
-    
+
     <nav class="drawer" id="drawer" aria-hidden="true">
         <div class="drawer_header">
             <span>Menu</span>
             <button class="drawer_close" id="drawer_close" aria-label="Close menu">✕</button>
         </div>
-        
-        <button class="drawer_item" data-label="add_stock" data-url="src/add_stock/page.html" data-title="Add Stock" data-admin-only>Add Stock</button>
-        <button class="drawer_item" data-label="expired" data-url="src/expired/page.html" data-title="Expired batches">Expired batches</button>
-        <button class="drawer_item" data-label="inventory" data-url="src/inventory/page.html" data-title="Inventory overview">Inventory overview</button>
-        <button class="drawer_item" data-label="reorder" data-url="src/reorder/page.html" data-title="Reorder list">Reorder list</button>
-        
-        <button class="drawer_item" data-admin-only data-label="sales" data-url="src/sales/page.html" data-title="Sales summary">Sales summary</button>
-        <button class="drawer_item" data-admin-only data-label="user" data-url="src/user/page.html" data-title="Users">User Info</button>
-        <button class="drawer_item" data-admin-only data-label="expense" data-url="src/expenses/page.html" data-title="Expenses">Daily expenses</button>
-        
-        <button class="drawer_logout" id="logout_btn">Logout</button>
+
+        <button class="drawer_item" data-label="add_stock" data-url="src/add_stock/page.html" data-title="Add Stock"
+            data-admin-only>
+            <span class="drawer_icon" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <path d="M12 5v14M5 12h14" />
+                    <path d="M4 4h16v16H4z" />
+                </svg></span><span>Add Stock</span>
+        </button>
+        <button class="drawer_item" data-label="expired" data-url="src/expired/page.html" data-title="Expired batches">
+            <span class="drawer_icon drawer_icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2M8 3 6 5M16 3l2 2" />
+                </svg></span><span>Expired batches</span>
+        </button>
+        <button class="drawer_item" data-label="inventory" data-url="src/inventory/page.html"
+            data-title="Inventory overview">
+            <span class="drawer_icon drawer_icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <path d="m3 7 9-4 9 4-9 4-9-4z" />
+                    <path d="M3 12l9 4 9-4M3 17l9 4 9-4" />
+                </svg></span><span>Inventory overview</span>
+        </button>
+        <button class="drawer_item" data-label="reorder" data-url="src/reorder/page.html" data-title="Reorder list">
+            <span class="drawer_icon drawer_icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <path d="M4 7h16M4 12h10M4 17h7" />
+                    <path d="m17 15 3 3-3 3" />
+                </svg></span><span>Reorder list</span>
+        </button>
+
+        <div class="drawer_divider" aria-hidden="true"></div>
+
+        <button class="drawer_item" data-admin-only data-label="sales" data-url="src/sales/page.html"
+            data-title="Sales summary">
+            <span class="drawer_icon drawer_icon-green" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <path d="M4 19V9M10 19V5M16 19v-7M22 19V3" />
+                </svg></span><span>Sales summary</span>
+        </button>
+        <button class="drawer_item" data-admin-only data-label="user" data-url="src/user/page.html" data-title="Users">
+            <span class="drawer_icon drawer_icon-blue" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 21a8 8 0 0 1 16 0" />
+                </svg></span><span>User Info</span>
+        </button>
+        <button class="drawer_item" data-admin-only data-label="expense" data-url="src/expenses/page.html"
+            data-title="Expenses">
+            <span class="drawer_icon drawer_icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="M3 10h18M8 15h3" />
+                </svg></span><span>Daily expenses</span>
+        </button>
+
+        <button class="drawer_logout" id="logout_btn">
+            <span class="drawer_icon drawer_icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <path d="M10 17l5-5-5-5M15 12H3" />
+                    <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" />
+                </svg></span><span>Logout</span>
+        </button>
     </nav>
 </body>
+
 </html>

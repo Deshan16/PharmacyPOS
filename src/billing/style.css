@@ -189,3 +189,116 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
     color: var(--critical-edge);
     text-shadow: 0 0 18px rgba(251, 75, 98, 0.35);
 }
+
+
+/* ---------- billing nav drawer icons ---------- */
+.drawer_item,
+.drawer_logout {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.drawer_item {
+    min-height: 46px;
+}
+
+.drawer_icon {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    color: #c4b5fd;
+    background: rgba(139, 92, 246, 0.14);
+    border: 1px solid rgba(139, 92, 246, 0.24);
+    border-radius: 9px;
+    transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.drawer_icon svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.drawer_icon-blue {
+    color: #7dd3fc;
+    background: rgba(14, 165, 233, 0.12);
+    border-color: rgba(14, 165, 233, 0.24);
+}
+
+.drawer_icon-green {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.24);
+}
+
+.drawer_icon-amber {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.24);
+}
+
+.drawer_icon-rose {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.12);
+    border-color: rgba(244, 63, 94, 0.24);
+}
+
+.drawer_item:hover .drawer_icon,
+.drawer_item:focus-visible .drawer_icon {
+    transform: scale(1.06);
+    background: rgba(139, 92, 246, 0.22);
+    border-color: rgba(167, 139, 250, 0.42);
+}
+
+.drawer_item:hover .drawer_icon-blue,
+.drawer_item:focus-visible .drawer_icon-blue {
+    color: #bae6fd;
+    background: rgba(14, 165, 233, 0.2);
+    border-color: rgba(14, 165, 233, 0.4);
+}
+
+.drawer_item:hover .drawer_icon-green,
+.drawer_item:focus-visible .drawer_icon-green {
+    color: #a7f3d0;
+    background: rgba(16, 185, 129, 0.2);
+    border-color: rgba(16, 185, 129, 0.4);
+}
+
+.drawer_item:hover .drawer_icon-amber,
+.drawer_item:focus-visible .drawer_icon-amber {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.2);
+    border-color: rgba(245, 158, 11, 0.4);
+}
+
+.drawer_item:hover .drawer_icon-rose,
+.drawer_item:focus-visible .drawer_icon-rose {
+    color: #fecdd3;
+    background: rgba(244, 63, 94, 0.2);
+    border-color: rgba(244, 63, 94, 0.4);
+}
+
+.drawer_divider {
+    height: 1px;
+    margin: 9px 18px;
+    background: var(--border-strong);
+}
+
+.drawer_logout {
+    min-height: 46px;
+}
+
+.drawer_logout .drawer_icon {
+    flex-basis: 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drawer_icon { transition: none; }
+}
