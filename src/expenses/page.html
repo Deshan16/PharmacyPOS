@@ -16,8 +16,6 @@
     </div>
 
     <main class="expenses_page">
-
-        <!-- add an expense (always recorded for today) -->
         <form class="expense_form" id="expense_form" novalidate autocomplete="off">
             <h2 class="panel_title">Add an expense</h2>
             <p class="today_hint" id="today_hint">Recorded for today</p>
@@ -37,6 +35,28 @@
             </label>
 
             <label class="field">
+                <span>Paid by</span>
+                <select id="exp_payment_method">
+                    <option value="CASH">Cash</option>
+                    <option value="CHECK">Check</option>
+                </select>
+            </label>
+
+            <div class="check_fields" id="check_fields" hidden>
+                <label class="field">
+                    <span>Check issued date</span>
+                    <input type="date" id="check_issued_date">
+                    <small class="field_error" id="err_issued_date" hidden></small>
+                </label>
+                <label class="field">
+                    <span>Check due date</span>
+                    <input type="date" id="check_due_date">
+                    <small class="field_error" id="err_due_date" hidden></small>
+                </label>
+                <p class="check_limit_hint" id="check_limit_hint">Daily check limit: Rs. 160,000.00</p>
+            </div>
+
+            <label class="field">
                 <span>Note <em>(optional)</em></span>
                 <textarea id="exp_note" rows="3" maxlength="2000"
                     placeholder="Shop, bill number, who bought it..."></textarea>
@@ -48,13 +68,12 @@
             <button type="submit" class="btn btn_primary" id="submit_expense">Add expense</button>
         </form>
 
-        <!-- the expenses of one day -->
         <section class="day_panel">
             <div class="day_head">
                 <h2 class="panel_title">Expenses</h2>
                 <div class="day_nav">
                     <button type="button" class="icon_btn" id="day_prev" aria-label="Previous day">‹</button>
-                    <span id="day_label">3 Dec 2026</span>
+                    <span id="day_label">Today</span>
                     <button type="button" class="icon_btn" id="day_next" aria-label="Next day" disabled>›</button>
                 </div>
             </div>
@@ -67,6 +86,23 @@
                 <span class="count_badge" id="expense_count">0 expenses</span>
             </div>
 
+            <section class="check_limit_card">
+                <div class="check_limit_info">
+                    <span class="stat_label">Daily check limit</span>
+                    <span class="check_limit_value" id="daily_check_limit_display">Rs. 160,000.00</span>
+                    <small id="daily_check_limit_note">Maximum total value of checks issued per day</small>
+                </div>
+                <form class="limit_form" id="limit_form" novalidate>
+                    <label class="field">
+                        <span>Change limit (Rs.)</span>
+                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00">
+                        <small class="field_error" id="err_limit" hidden></small>
+                    </label>
+                    <button type="submit" class="btn btn_primary" id="save_limit">Save limit</button>
+                    <small class="limit_msg" id="limit_msg" hidden></small>
+                </form>
+            </section>
+
             <div class="table_box">
                 <table>
                     <thead>
@@ -74,6 +110,9 @@
                             <th>Time</th>
                             <th>Item</th>
                             <th>By</th>
+                            <th>Payment</th>
+                            <th>Check issued</th>
+                            <th>Check due</th>
                             <th class="num">Amount</th>
                             <th></th>
                         </tr>

@@ -21,15 +21,15 @@ pub fn run() {
             dotenvy::dotenv().ok();
             let url = std::env::var("DATABASE_LINK")?;
             let pool = tauri::async_runtime::block_on(MySqlPoolOptions::new().max_connections(5).connect(&url))?;
-            
+
             // Bring the database up to date (adds any new columns) before anything else touches it.
             tauri::async_runtime::block_on(sqlx::migrate!("./migrations").run(&pool))?;
-            
+
             match tauri::async_runtime::block_on(utility::deactivate_batches(&pool)) {
                 Ok(n) => println!("Deactivated {n} batches"),
                 Err(e) => eprintln!("Deactivate Failed {:?}", e)
             }
-            
+
             app.manage(session::Session(std::sync::Mutex::new(None)));
             app.manage(pool);
             Ok(())
@@ -56,7 +56,9 @@ pub fn run() {
             sales::get_sales_summary,
             expenses::add_expense,
             expenses::list_expenses,
-            expenses::delete_expense
+            expenses::delete_expense,
+            expenses::get_expense_settings,
+            expenses::update_daily_check_limit
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

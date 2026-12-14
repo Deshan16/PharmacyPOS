@@ -4,12 +4,12 @@
     flex: 1;
     overflow: auto;
     display: grid;
-    grid-template-columns: minmax(300px, 380px) 1fr;
+    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
     gap: 22px;
     align-items: start;
     padding: 24px;
 }
-@media (max-width: 780px) { .expenses_page { grid-template-columns: 1fr; } }
+@media (max-width: 980px) { .expenses_page { grid-template-columns: 1fr; } }
 
 .expense_form,
 .day_panel {
@@ -22,11 +22,9 @@
 .expense_form { display: flex; flex-direction: column; gap: 18px; }
 .day_panel { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .today_hint { margin-top: -10px; color: var(--muted); font-size: 12px; }
-
 .field em { text-transform: none; letter-spacing: normal; font-style: normal; opacity: 0.65; font-weight: 400; }
 .char_count { align-self: flex-end; font-size: 11px; text-transform: none; letter-spacing: normal; font-variant-numeric: tabular-nums; }
 
-/* "Rs." inside the amount box */
 .amount_wrap { position: relative; display: flex; }
 .amount_wrap::before {
     content: "Rs.";
@@ -39,43 +37,51 @@
     pointer-events: none;
 }
 .amount_wrap input { flex: 1; padding-left: 46px; font-variant-numeric: tabular-nums; }
-
 .expense_form .btn_primary { padding: 13px 20px; }
 
-/* ---------- day header ---------- */
+.check_fields { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid rgba(124,131,255,0.22); border-radius: var(--radius); background: rgba(124,131,255,0.06); }
+.check_fields[hidden] { display: none; }
+.check_limit_hint { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
+
 .day_head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .day_nav { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-weight: 600; }
 #day_label { min-width: 120px; text-align: center; }
 
-/* ---------- total ---------- */
 .total_card {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
     padding: 18px 20px;
-    background:
-        radial-gradient(260px 120px at 0% 0%, rgba(124,131,255,0.22), transparent 70%),
-        rgba(5,6,10,0.45);
+    background: radial-gradient(260px 120px at 0% 0%, rgba(124,131,255,0.22), transparent 70%), rgba(5,6,10,0.45);
     border: 1px solid rgba(124,131,255,0.25);
     border-radius: var(--radius);
 }
 .stat_label { display: block; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; }
-.stat_value {
-    display: block;
-    margin-top: 4px;
-    font-size: 30px;
-    font-weight: 750;
-    letter-spacing: -0.03em;
-    font-variant-numeric: tabular-nums;
-}
+.stat_value { display: block; margin-top: 4px; font-size: 30px; font-weight: 750; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 
-/* ---------- table ---------- */
-.table_box { max-height: 380px; }
+.check_limit_card { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.2fr); gap: 20px; align-items: center; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: rgba(5,6,10,0.28); }
+.check_limit_value { display: block; margin-top: 5px; font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.check_limit_info small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
+.limit_form { display: grid; grid-template-columns: minmax(130px, 1fr) auto; gap: 10px; align-items: end; }
+.limit_form .field { min-width: 0; }
+.limit_form .btn { min-height: 42px; white-space: nowrap; }
+.limit_msg { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.limit_msg.error { color: #ff7587; }
+
+.table_box { max-height: min(680px, 68vh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.table_box table { width: 100%; min-width: 920px; border-collapse: separate; border-spacing: 0; }
+.table_box thead { position: sticky; top: 0; z-index: 1; }
+.table_box th { background: rgba(24,27,38,0.98); white-space: nowrap; }
+.table_box td, .table_box th { padding: 13px 12px; }
 td { vertical-align: top; }
 .item_name { display: block; font-weight: 550; }
 .by_cell { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .item_note { display: block; max-width: 300px; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.payment_badge { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 20px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.payment_badge.cash { color: #80d6a0; background: rgba(64,180,112,0.12); border: 1px solid rgba(64,180,112,0.22); }
+.payment_badge.check { color: #aab0ff; background: rgba(124,131,255,0.13); border: 1px solid rgba(124,131,255,0.25); }
+.check_date { color: var(--muted); white-space: nowrap; font-size: 12px; }
 
 .delete_btn {
     min-width: 30px;
@@ -92,3 +98,11 @@ td { vertical-align: top; }
 }
 .delete_btn:hover { color: #ff7587; background: var(--critical-fill); }
 .delete_btn.confirm { color: #ff7587; background: var(--critical-fill); border-color: var(--critical-edge); }
+
+@media (max-width: 640px) {
+    .expenses_page { padding: 14px; gap: 14px; }
+    .expense_form, .day_panel { padding: 17px; }
+    .check_limit_card { grid-template-columns: 1fr; }
+    .limit_form { grid-template-columns: 1fr; }
+    .day_head { align-items: flex-start; flex-direction: column; }
+}
