@@ -18,8 +18,8 @@ pub struct ExpiredItem {
     #[serde(with = "rust_decimal::serde::str")]
     pub current_stock: Decimal, // Explicit serialization to string when send to frontend.
     // Medicine Specific Attributes.
-    pub generic_name: Option<String>,
-    pub company: Option<String>
+    /// Brand name. (The generic name is the product's own `name`.)
+    pub brand_name: Option<String>
 }
 
 #[tauri::command]
@@ -29,15 +29,14 @@ pub async fn generate_expired_list(pool: State<'_, MySqlPool>, session: State<'_
     
     sqlx::query_as::<_, ExpiredItem>("
             SELECT p.prod_id, p.prod_type, p.name, p.reorder_level,
-                m.company, m.generic_name, m.form, m.strength,
+                m.brand_name, m.form, m.strength,
                 b.batch_id, b.batch_number, b.expiry_date, b.current_stock
             FROM Product p
             LEFT JOIN Medicines m ON p.prod_id = m.prod_id
             LEFT JOIN Batches b ON p.prod_id = b.prod_id
-            WHERE b.expiry_date < CURDATE() AND (p.name LIKE ? OR m.generic_name LIKE ? OR m.company LIKE ?)
+            WHERE b.expiry_date < CURDATE() AND (CONCAT_WS(' ', p.name, m.strength) LIKE ? OR CONCAT_WS(' ', m.brand_name, m.strength) LIKE ?)
             ORDER BY p.prod_id;
         ")
-        .bind(&parameter)
         .bind(&parameter)
         .bind(&parameter)
         .fetch_all(pool.inner())

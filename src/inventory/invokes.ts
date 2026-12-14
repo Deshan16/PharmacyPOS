@@ -4,7 +4,7 @@ import { InventoryBatchRow, InventoryProductRow, UnitPriceChangeData } from "./s
 /**
  * Invokes the backend `inventory_get_product` command to retrieve filtered active products.
  *
- * @param text - Substring search filter matched against product name, generic name, or company.
+ * @param text - Substring search filter matched against "name strength" (e.g. `sitagliptin 50mg`) or "brand strength" (e.g. `sitaglip 50mg`).
  * @returns A promise resolving to an array of {@link InventoryProductRow} records.
  * @throws Rejects if the user is not logged in or the database query fails.
  */

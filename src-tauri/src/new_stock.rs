@@ -22,12 +22,10 @@ pub struct StockProductSearch {
     pub prod_id: i64,
     /// Category or type classification of the product (e.g., `"Medicine"`).
     pub prod_type: String,
-    /// Display or brand name of the product.
+    /// Name of the product (the generic name for a medicine).
     pub name: String,
-    /// Active pharmaceutical ingredient or generic name, if the product is a medicine.
-    pub generic_name: Option<String>,
-    /// Manufacturer or pharmaceutical company name, if applicable.
-    pub company: Option<String>,
+    /// Brand name of the medicine, if the product is a medicine.
+    pub brand_name: Option<String>,
     /// Dosage strength (e.g., `"500mg"`), if applicable.
     pub strength: Option<String>,
     /// Dosage form (e.g., `"Tablet"`, `"Syrup"`), if applicable.
@@ -57,7 +55,8 @@ pub struct BatchDetails {
     pub expiry_date: NaiveDate,
 }
 
-/// Searches products by name, generic name, or manufacturer for stock intake.
+/// Searches products for stock intake by "name strength" (e.g. `sitagliptin 50mg`) or "brand strength"
+/// (e.g. `sitaglip 50mg`, or just `panadol`).
 ///
 /// Performs a substring match (`%text%`) across product and medicine metadata.
 /// Requires administrator privileges.
@@ -77,11 +76,10 @@ pub async fn get_product_id_for_stock(pool: State<'_, MySqlPool>, session: State
     require_admin(&session)?;
     let parameter = format!("%{}%", text);
     let ids = sqlx::query_as::<_, StockProductSearch>("
-            SELECT P.prod_id, P.prod_type, P.name, M.generic_name, M.company, M.form, M.strength
+            SELECT P.prod_id, P.prod_type, P.name, M.brand_name, M.form, M.strength
             FROM Product P LEFT JOIN Medicines M ON M.prod_id = P.prod_id
-            WHERE P.name LIKE ? OR M.generic_name LIKE ? OR M.company LIKE ?;
+            WHERE CONCAT_WS(' ', P.name, M.strength) LIKE ? OR CONCAT_WS(' ', M.brand_name, M.strength) LIKE ?;
         ")
-        .bind(&parameter)
         .bind(&parameter)
         .bind(&parameter)
         .fetch_all(pool.inner())

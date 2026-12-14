@@ -9,8 +9,8 @@ export interface BillingProductRow {
     name: string,
     in_expiry_period: boolean,
     low_stock: boolean,
-    generic_name: string | null,
-    company: string | null,
+    /** Brand name. (The generic name is `name`.) */
+    brand_name: string | null,
     strength: string | null,
     form: string | null
 }
@@ -92,7 +92,7 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
     
     const nameCell = tableRow.insertCell();
     nameCell.innerText = prodRow.name;
-    nameCell.title = `${prodRow.name} ${toString(prodRow.generic_name)} ${toString(prodRow.company)} ${toString(prodRow.form)} ${toString(prodRow.strength)}`;
+    nameCell.title = `${billName(prodRow)} ${toString(prodRow.form)}`.trim();
     
     tableRow.insertCell().innerText = `Rs. ${batchRow.unit_sell_price}`;
     
@@ -110,7 +110,7 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
     cart.add({
         batch_id: batchRow.batch_id,
         bought_quantity: input.value,
-        name: `${toString(prodRow.name)} ${toString(prodRow.generic_name)} ${toString(prodRow.company)} ${toString(prodRow.strength)}`,
+        name: billName(prodRow),
         unit_price: batchRow.unit_sell_price
     });
     
@@ -130,6 +130,16 @@ export function addRow(prodRow: BillingProductRow, batchRow: BillingBatchRow): v
     });
     
     tableRow.insertCell().appendChild(optionButtonBuilder());
+}
+
+/**
+ * The product's name as it appears in the cart and on the receipt:
+ * "Sitagliptin 50mg (Sitaglip)", or just "Sitagliptin" / "Rice" when there is no strength or brand.
+ * (`name` is the generic name for a medicine.)
+ */
+function billName(prodRow: BillingProductRow): string {
+    const main = [prodRow.name, prodRow.strength].filter(Boolean).join(" ");
+    return prodRow.brand_name ? `${main} (${prodRow.brand_name})` : main;
 }
 
 function parseQuantity(text: string): Decimal | null {

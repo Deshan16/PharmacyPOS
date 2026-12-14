@@ -47,10 +47,9 @@ pub struct ProductRow {
     pub total_value: Decimal,
 
     // Medicine-specific attributes
-    /// Active pharmaceutical ingredient or generic name, if the product is a medicine.
-    pub generic_name: Option<String>,
-    /// Manufacturer or pharmaceutical company name, if applicable.
-    pub company: Option<String>,
+    /// Brand name of the medicine, if the product is a medicine.
+    /// (The generic name is the product's own `name`.)
+    pub brand_name: Option<String>,
     /// Dosage strength (e.g., `"500mg"`), if applicable.
     pub strength: Option<String>,
     /// Dosage form (e.g., `"Tablet"`, `"Syrup"`), if applicable.
@@ -98,7 +97,7 @@ pub struct UnitPriceChangeData {
 /// Searches and retrieves all active products matching a query string.
 ///
 /// Matches `text` using a case-insensitive substring search (`%text%`) against
-/// the product name, generic name, and manufacturer company. Aggregates stock
+/// "name strength" (e.g. `sitagliptin 50mg`) and "brand strength" (e.g. `sitaglip 50mg`). Aggregates stock
 /// levels, expiration warnings, and total inventory value across active batches.
 ///
 /// # Arguments
@@ -117,7 +116,7 @@ pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_
     let parameter = format!("%{}%", text);
     sqlx::query_as::<_, ProductRow>("
             SELECT p.prod_id, p.prod_type, p.name, p.reorder_level, p.expiry_warning_days,
-                m.company, m.generic_name, m.strength, m.form,
+                m.brand_name, m.strength, m.form,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) AS stock,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) <= p.reorder_level AS low_stock,
                 COALESCE(MAX(b.expiry_date >= CURDATE() AND b.current_stock > 0 AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL p.expiry_warning_days DAY)), 0) AS in_expiry_period,
@@ -125,11 +124,10 @@ pub async fn inventory_get_product(pool: State<'_, MySqlPool>, session: State<'_
             FROM Product p
             LEFT JOIN Medicines m ON p.prod_id = m.prod_id
             LEFT JOIN Batches b ON p.prod_id = b.prod_id
-            WHERE (p.name LIKE ? OR m.generic_name LIKE ? OR m.company LIKE ?) AND b.is_active = TRUE
+            WHERE (CONCAT_WS(' ', p.name, m.strength) LIKE ? OR CONCAT_WS(' ', m.brand_name, m.strength) LIKE ?) AND b.is_active = TRUE
             GROUP BY p.prod_id, p.name, p.reorder_level
             ORDER BY p.prod_id;
         ")
-        .bind(&parameter)
         .bind(&parameter)
         .bind(&parameter)
         .fetch_all(pool.inner())

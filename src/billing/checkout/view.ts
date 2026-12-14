@@ -6,7 +6,7 @@ import { calculateCheckout, CheckoutInput, CheckoutResult, DiscountType, Payment
 import { invoke } from "@tauri-apps/api/core";
 import { makeReceipts, saveReceipt } from "../receipt";
 
-const STATUS_COMPLETE = "complete";
+const STATUS_COMPLETE = "completed";
 
 const checkoutButton = mustGet<HTMLButtonElement>("#checkout");
 const checkoutWindow = mustGet<HTMLDivElement>(".checkout_window");

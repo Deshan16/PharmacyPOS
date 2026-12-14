@@ -15,7 +15,7 @@ use sqlx::MySqlPool;
 use crate::error::AppErrors;
 
 /// Status value stored in `Orders.order_status` representing a completed sale.
-const COMPLETE: &str = "complete";
+const COMPLETE: &str = "completed";
 
 /// Single time-series data point used for rendering sales charts on the frontend.
 #[derive(serde::Serialize)]

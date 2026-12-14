@@ -32,10 +32,8 @@ export interface InventoryProductRow {
     expiry_warning_days: number,
     /** Total inventory valuation (`stock * unit_bought_price`), serialized as a decimal string. */
     total_value: string,
-    /** Active pharmaceutical ingredient or generic name, or `null` if not a medicine. */
-    generic_name: string | null,
-    /** Manufacturer or pharmaceutical company name, or `null` if not applicable. */
-    company: string | null,
+    /** Brand name of the medicine, or `null` if not a medicine. (The generic name is `name`.) */
+    brand_name: string | null,
     /** Dosage strength (e.g., `"500mg"`), or `null` if not applicable. */
     strength: string | null,
     /** Dosage form (e.g., `"Tablet"`, `"Syrup"`), or `null` if not applicable. */
@@ -229,8 +227,7 @@ function prodRowBuilder(invTableRow: HTMLTableRowElement, prodRow: InventoryProd
     invTableRow.insertCell().innerText = String(prodRow.prod_id);
     invTableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
     invTableRow.insertCell().innerText = prodRow.name;
-    invTableRow.insertCell().innerText = prodRow.generic_name ? prodRow.generic_name : '-';
-    invTableRow.insertCell().innerText = prodRow.company ? prodRow.company : '-';
+    invTableRow.insertCell().innerText = prodRow.brand_name ? prodRow.brand_name : '-';
     invTableRow.insertCell().innerText = prodRow.form ? prodRow.form : '-';
     invTableRow.insertCell().innerText = prodRow.strength ? prodRow.strength : '-';
     invTableRow.insertCell().innerText = formatQuantity(new Decimal(prodRow.stock));

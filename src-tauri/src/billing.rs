@@ -30,8 +30,8 @@ pub struct ProductInfo {
     /// `true` if total non-expired stock across active batches is at or below `reorder_level`.
     pub low_stock: bool,
     /// Populated only when `prod_type` corresponds to a medicine record.
-    pub generic_name: Option<String>,
-    pub company: Option<String>,
+    /// Brand name. (The generic name is the product's own `name`.)
+    pub brand_name: Option<String>,
     pub strength: Option<String>,
     pub form: Option<String>
 }
@@ -132,10 +132,11 @@ fn update_err(e: sqlx::Error) -> AppErrors {
     AppErrors::FailedToUpdateDatabase(e.to_string())
 }
 
-/// Searches active products by name, generic name, or manufacturer for POS billing.
+/// Searches active products for POS billing by "name strength" (e.g. `sitagliptin 50mg`) or "brand strength"
+/// (e.g. `sitaglip 50mg`, or just `panadol`).
 ///
 /// Performs a case-insensitive substring match (`%text%`) across `Product.name`,
-/// `Medicines.generic_name`, and `Medicines.company`. Only products with at least
+/// and `Medicines.brand_name`. Only products with at least
 /// one active batch (`is_active = TRUE`) are returned.
 ///
 /// # Errors
@@ -149,17 +150,16 @@ pub async fn billing_get_product(pool: State<'_, MySqlPool>, session: State<'_, 
     
     sqlx::query_as::<_, ProductInfo>("
             SELECT p.prod_id, p.prod_type, p.name,
-                m.company, m.generic_name, m.form, m.strength,
+                m.brand_name, m.form, m.strength,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) <= p.reorder_level AS low_stock,
                 COALESCE(MAX(b.expiry_date >= CURDATE() AND b.current_stock > 0 AND b.expiry_date <= DATE_ADD(CURDATE(), INTERVAL p.expiry_warning_days DAY)), 0) AS in_expiry_period
             FROM Product p
             LEFT JOIN Medicines m ON p.prod_id = m.prod_id
             LEFT JOIN Batches b ON p.prod_id = b.prod_id
-            WHERE (p.name LIKE ? OR m.generic_name LIKE ? OR m.company LIKE ?) AND b.is_active = TRUE
+            WHERE (CONCAT_WS(' ', p.name, m.strength) LIKE ? OR CONCAT_WS(' ', m.brand_name, m.strength) LIKE ?) AND b.is_active = TRUE
             GROUP BY p.prod_id, p.name, p.reorder_level
             ORDER BY p.prod_id;
         ")
-        .bind(&parameter)
         .bind(&parameter)
         .bind(&parameter)
         .fetch_all(pool.inner())

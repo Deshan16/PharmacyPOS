@@ -27,10 +27,8 @@ interface ExpiredItem {
     expiry_date: string,
     /** Remaining unsold stock quantity in the batch, serialized as a decimal string. */
     current_stock: string,
-    /** Active pharmaceutical ingredient or generic name, or `null` if not a medicine. */
-    generic_name: string | null,
-    /** Manufacturer or pharmaceutical company name, or `null` if not applicable. */
-    company: string | null
+    /** Brand name of the medicine, or `null` if not a medicine. (The generic name is `name`.) */
+    brand_name: string | null
 }
 
 
@@ -90,8 +88,7 @@ async function loadData(text: string) {
         tableRow.insertCell().innerText = String(row.prod_id);
         tableRow.insertCell().innerText = row.prod_type === "gro" ? "Grocery" : "Medicine";
         tableRow.insertCell().innerText = row.name;
-        tableRow.insertCell().innerText = row.generic_name ? row.generic_name : '-';
-        tableRow.insertCell().innerText = row.company ? row.company : '-';
+        tableRow.insertCell().innerText = row.brand_name ? row.brand_name : '-';
         tableRow.insertCell().innerText = String(row.batch_id);
         tableRow.insertCell().innerText = row.batch_number;
         tableRow.insertCell().innerText = row.expiry_date;
@@ -102,7 +99,7 @@ async function loadData(text: string) {
 /**
  * Invokes the backend `generate_expired_list` command to retrieve expired batches.
  *
- * @param text - Substring search query matched against product name, generic name, or company.
+ * @param text - Substring search query matched against "name strength" (e.g. `sitagliptin 50mg`) or "brand strength" (e.g. `sitaglip 50mg`).
  * @returns A promise resolving to an array of {@link ExpiredItem} records.
  * @throws Rejects if the user is not logged in or the database query fails.
  */

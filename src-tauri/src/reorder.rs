@@ -37,17 +37,16 @@ pub struct ReorderItem {
     pub shortfall: Decimal,
 
     // Medicine-specific attributes
-    /// Active pharmaceutical ingredient or generic name, if the product is a medicine.
-    pub generic_name: Option<String>,
-    /// Manufacturer or pharmaceutical company name, if applicable.
-    pub company: Option<String>,
+    /// Brand name of the medicine, if the product is a medicine.
+    /// (The generic name is the product's own `name`.)
+    pub brand_name: Option<String>,
 }
 
 /// Generates a filtered list of products at or below their reorder level.
 ///
 /// Calculates total non-expired stock across active batches for each product,
 /// filters for items where `stock <= reorder_level`, and matches `text`
-/// (`%text%`) against product name, generic name, or company. Results are
+/// (`%text%`) against "name strength" or "brand strength". Results are
 /// ordered by largest `shortfall` first, then alphabetically by product name.
 ///
 /// # Arguments
@@ -67,17 +66,17 @@ pub async fn generate_reorder_list(pool: State<'_, MySqlPool>, session: State<'_
     
     sqlx::query_as::<_, ReorderItem>("
             SELECT p.prod_id, p.prod_type, p.name, p.reorder_level,
-                m.company, m.generic_name,
+                m.brand_name,
                 COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) AS stock,
                 p.reorder_level - COALESCE(SUM(CASE WHEN b.expiry_date >= CURDATE() THEN b.current_stock END), 0) AS shortfall
             FROM Product p
             LEFT JOIN Medicines m ON p.prod_id = m.prod_id
             LEFT JOIN Batches b ON p.prod_id = b.prod_id AND b.is_active = TRUE
+            WHERE (CONCAT_WS(' ', p.name, m.strength) LIKE ? OR CONCAT_WS(' ', m.brand_name, m.strength) LIKE ?)
             GROUP BY p.prod_id, p.name, p.reorder_level
-            HAVING stock <= p.reorder_level AND (p.name LIKE ? OR m.generic_name LIKE ? OR m.company LIKE ?)
+            HAVING stock <= p.reorder_level
             ORDER BY shortfall DESC, p.name;
         ")
-        .bind(&parameter)
         .bind(&parameter)
         .bind(&parameter)
         .fetch_all(pool.inner())

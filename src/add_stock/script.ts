@@ -20,10 +20,8 @@ interface StockProductSearch {
     prod_type: string,
     /** Display or brand name of the product. */
     name: string,
-    /** Active pharmaceutical ingredient or generic name (empty/null for non-medicines). */
-    generic_name: string,
-    /** Manufacturer or pharmaceutical company name. */
-    company: string,
+    /** Brand name of the medicine (empty/null for non-medicines). The generic name is `name`. */
+    brand_name: string | null,
     /** Dosage strength (e.g., `"500mg"`). */
     strength: string,
     /** Dosage form (e.g., `"Tablet"`, `"Syrup"`). */
@@ -72,25 +70,15 @@ const productBox = mustGet<HTMLDivElement>("#product_box");
 
 
 let selectedProductId: number | null = null;
-let searchRequest = 0;
-
-/** Today as YYYY-MM-DD in the computer's local time. */
-function todayISO(): string {
-    const now = new Date();
-    const mm = String(now.getMonth() + 1).padStart(2, "0");
-    const dd = String(now.getDate()).padStart(2, "0");
-    return `${now.getFullYear()}-${mm}-${dd}`;
-}
+const today = new Date().toLocaleDateString();
 
 initAddStock();
 
 /**
  * Initializes all DOM event listeners for the stock intake page, including the
- * product search modal, input sanitization, and form submission.
+ * product search modal, input sanitization, date auto-formatting, and form submission.
  */
 function initAddStock() {
-    expiryDateInput.min = todayISO();
-    
     mustGet<HTMLButtonElement>("#search_product").addEventListener("click", async () => {
         searchWindow.hidden = false;
         overlay.hidden = false;
@@ -112,31 +100,31 @@ function initAddStock() {
     form.addEventListener("submit", async (event: SubmitEvent) => {
         event.preventDefault();
         
-        const submitButton= mustGet<HTMLButtonElement>("#submit_stock");
-        submitButton.disabled = true;
+        const error = validate();
+        if (error) {
+            showMessage(error, true);
+            return;
+        }
+        
+        const batchNumber = batchNumberInput.value.trim();
+        mustGet<HTMLButtonElement>("#submit_stock").disabled = true;
+        const batch: NewBatchDetails = {
+            prod_id: selectedProductId!,
+            batch_number: batchNumber,
+            quantity: new Decimal(quantityInput.value).toFixed(4),
+            unit_bought_price: new Decimal(boughtPriceInput.value).toFixed(2),
+            unit_sell_price: new Decimal(sellPriceInput.value).toFixed(2),
+            expiry_date: expiryDateInput.value
+        }
+        
         try {
-            const error = validate();
-            if (error) {
-                showMessage(error, true);
-                return;
-            }
-            
-            const batchNumber = batchNumberInput.value.trim();
-            const batch: NewBatchDetails = {
-                prod_id: selectedProductId!,
-                batch_number: batchNumber,
-                quantity: new Decimal(quantityInput.value).toFixed(4),
-                unit_bought_price: new Decimal(boughtPriceInput.value).toFixed(2),
-                unit_sell_price: new Decimal(sellPriceInput.value).toFixed(2),
-                expiry_date: expiryDateInput.value
-            }
             await addBatchToDatabase(batch);
             resetFrom();
             showMessage(`Batch ${batchNumber} added to ${nameDisplay.textContent}.`, false);
         } catch (err) {
             alert(err);
         } finally {
-            submitButton.disabled = false;
+            mustGet<HTMLButtonElement>("#submit_stock").disabled = false;
         }
     });
     
@@ -149,6 +137,13 @@ function initAddStock() {
     [quantityInput, boughtPriceInput, sellPriceInput].forEach((inp) => {
         inp.addEventListener("input", () => inputFilter(inp));
     });
+    
+    expiryDateInput.addEventListener("input", () => {
+        const digits = expiryDateInput.value.replace("/\D/g", '').slice(0, 10);
+        expiryDateInput.value = digits
+                .replace(/^(\d{4})(\d{1,2})/, "$1-$2")
+                .replace(/^(\d{4}-\d{2})(\d{1,2})/, "$1-$2");
+    });
 }
 
 /**
@@ -158,14 +153,8 @@ function initAddStock() {
  * @param text - Search query string entered by the user.
  */
 async function loadData(text: string): Promise<void> {
-    const requestId = ++searchRequest;
-    if (text.trim() === '') {
-        tableBox.innerHTML = '';
-        return;
-    }
     try {
         const products = await getIdForAddStock(text);
-        if (requestId !== searchRequest) return;
         tableTBody.innerHTML = '';
         products.forEach((prodRow) => {
             const prodTableRow = tableTBody.insertRow();
@@ -173,14 +162,14 @@ async function loadData(text: string): Promise<void> {
             prodTableRow.addEventListener("click", () => {
                 selectedProductId = prodRow.prod_id;
                 idDisplay.innerText = String(prodRow.prod_id);
-                nameDisplay.innerText = `${prodRow.name} ${prodRow.generic_name ? prodRow.generic_name : ''} ${prodRow.company ? prodRow.company : ''} ${prodRow.form ? prodRow.form : ''} ${prodRow.strength ? prodRow.strength : ''}`;
+                nameDisplay.innerText = `${prodRow.name} ${prodRow.brand_name ? prodRow.brand_name : ''} ${prodRow.form ? prodRow.form : ''} ${prodRow.strength ? prodRow.strength : ''}`;
                 productBox.classList.add("selected");
                 closeSearchWindow();
                 clearMessage();
             });
         });
     } catch (err) {
-        if (requestId === searchRequest) alert(err)
+        alert(err)
     }
 }
 
@@ -198,7 +187,6 @@ function closeSearchWindow(): void {
  * empties the table body, and returns focus to the search input.
  */
 function clearSearchWindow(): void {
-    searchRequest++;
     searchTextBox.value = '';
     clearTextButton.hidden = true;
     tableBox.hidden = true;
@@ -216,8 +204,7 @@ function tableRowBuilder(prodTableRow: HTMLTableRowElement, prodRow: StockProduc
     prodTableRow.insertCell().innerText = String(prodRow.prod_id);
     prodTableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
     prodTableRow.insertCell().innerText = prodRow.name;
-    prodTableRow.insertCell().innerText = prodRow.generic_name ? prodRow.generic_name : '-';
-    prodTableRow.insertCell().innerText = prodRow.company ? prodRow.company : '-';
+    prodTableRow.insertCell().innerText = prodRow.brand_name ? prodRow.brand_name : '-';
     prodTableRow.insertCell().innerText = prodRow.form ? prodRow.form : '-';
     prodTableRow.insertCell().innerText = prodRow.strength ? prodRow.strength : '-';
 }
@@ -234,22 +221,19 @@ function validate(): string | null {
     if (selectedProductId === null) return "Select a Product first."
     if (batchNumberInput.value.trim() === '') return "Enter the batch number.";
     
-    const quantity = toDecimal(quantityInput.value);
-    if (quantity === null || quantity.lte(0)) return "Quantity must be more than 0.";
-    if (quantity.decimalPlaces() > 4) return "Quantity can have at most 4 decimal places.";
+    const quantity = toDecimal(boughtPriceInput.value);
+    if (quantity === null || quantity.lte(0)) return "Quantity must be more that 0.";
     
     const bought = toDecimal(boughtPriceInput.value);
     if (bought === null || bought.lte(0)) return "Enter the unit bought price.";
-    if (bought.decimalPlaces() > 2) return "Prices can have at most 2 decimal places.";
     
     const sell = toDecimal(sellPriceInput.value);
     if (sell === null || sell.lte(0)) return "Enter the unit sell price.";
-    if (sell.decimalPlaces() > 2) return "Prices can have at most 2 decimal places.";
-    if (sell.lt(bought)) return "Unit sell price is lower than the bought price.";
+    if (sell.lt(bought)) return "Unit sell price is lower that the bought price.";
     
     if (expiryDateInput.value.trim() === '') return "Enter the expiry date.";
     if (!isValidDate(expiryDateInput.value)) return "Enter the expiry date as YYYY-MM-DD.";
-    if (expiryDateInput.value.trim() < todayISO()) return "This batch has already expired.";
+    if (expiryDateInput.value.trim() < today) return "This batch has already expired.";
     
     return null
 }
@@ -319,7 +303,7 @@ function isValidDate(value: string): boolean {
  * Invokes the backend `get_product_id_for_stock` command to search products
  * eligible for restocking.
  *
- * @param text - Substring search query matched against product name, generic name, or company.
+ * @param text - Substring search query matched against "name strength" (e.g. `sitagliptin 50mg`) or "brand strength" (e.g. `sitaglip 50mg`).
  * @returns A promise resolving to an array of matching {@link StockProductSearch} records.
  * @throws Rejects if the user lacks administrator privileges or the database query fails.
  */

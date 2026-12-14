@@ -94,8 +94,7 @@ function prodRowBuilder(prodTableRow: HTMLTableRowElement, prodRow: BillingProdu
     prodTableRow.insertCell().innerText = String(prodRow.prod_id);
     prodTableRow.insertCell().innerText = prodRow.prod_type === "gro" ? "Grocery" : "Medicine";
     prodTableRow.insertCell().innerText = prodRow.name;
-    prodTableRow.insertCell().innerText = prodRow.generic_name ? prodRow.generic_name : '-';
-    prodTableRow.insertCell().innerText = prodRow.company ? prodRow.company : '-';
+    prodTableRow.insertCell().innerText = prodRow.brand_name ? prodRow.brand_name : '-';
     prodTableRow.insertCell().innerText = prodRow.form ? prodRow.form : '-';
     prodTableRow.insertCell().innerText = prodRow.strength ? prodRow.strength : '-';
     
