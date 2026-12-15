@@ -78,6 +78,10 @@ const priceError = mustGet<HTMLElement>("#err_price");
 const formMessage = mustGet<HTMLParagraphElement>("#form_msg");
 const submitButton = mustGet<HTMLButtonElement>("#submit_expense");
 const todayHint = mustGet<HTMLElement>("#today_hint");
+const expenseDialog = mustGet<HTMLDialogElement>("#expense_dialog");
+const openExpenseButton = mustGet<HTMLButtonElement>("#open_expense");
+const closeExpenseButton = mustGet<HTMLButtonElement>("#close_expense");
+const pageMessage = mustGet<HTMLParagraphElement>("#page_msg");
 
 const limitForm = mustGet<HTMLFormElement>("#limit_form");
 const limitInput = mustGet<HTMLInputElement>("#daily_check_limit_input");
@@ -196,6 +200,11 @@ function showMessage(text: string, isError: boolean): void {
     formMessage.hidden = false;
 }
 
+function showPageError(text: string): void {
+    pageMessage.textContent = text;
+    pageMessage.hidden = false;
+}
+
 function filterAmount(input: HTMLInputElement): void {
     inputFilter(input);
     const [whole, decimals] = input.value.split(".");
@@ -268,6 +277,15 @@ function validateForm(): NewExpense | null {
         check_number: isCheck ? checkNumber : null,
     };
 }
+
+/* ---------- the add-expense popup ---------- */
+
+openExpenseButton.addEventListener("click", () => {
+    formMessage.hidden = true;
+    expenseDialog.showModal();
+    nameInput.focus();
+});
+closeExpenseButton.addEventListener("click", () => expenseDialog.close());
 
 paymentMethodInput.addEventListener("change", () => {
     const isCheck = paymentMethodInput.value === "CHECK";
@@ -473,25 +491,20 @@ nextButton.addEventListener("click", () => {
 });
 
 function reload(): Promise<void> {
+    pageMessage.hidden = true;
     return view === "day" ? loadDay() : loadMonth();
 }
 
 /* ---------- table cells shared by both views ---------- */
 
 /** "Item" cell: what it was for, and the note under it. */
-function itemCell(row: HTMLTableRowElement, expense: ExpenseRow, extraLine: string | null): void {
+function itemCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
     const cell = row.insertCell();
     const itemName = document.createElement("span");
     itemName.className = "item_name";
     itemName.textContent = expense.name;
     cell.appendChild(itemName);
 
-    if (extraLine) {
-        const meta = document.createElement("span");
-        meta.className = "item_meta";
-        meta.textContent = extraLine;
-        cell.appendChild(meta);
-    }
     if (expense.note) {
         const itemNote = document.createElement("span");
         itemNote.className = "item_note";
@@ -507,6 +520,22 @@ function textCell(row: HTMLTableRowElement, text: string | null, className = "")
     cell.textContent = text ?? "—";
 }
 
+/** The columns shown by both the Day and the Month table, so the two cannot drift apart. */
+function expenseCells(row: HTMLTableRowElement, expense: ExpenseRow): void {
+    textCell(row, formatIsoDay(expense.exp_date), "check_date");
+    itemCell(row, expense);
+    textCell(row, expense.company);
+    textCell(row, expense.invoice_number);
+
+    const priceCell = row.insertCell();
+    priceCell.className = "num";
+    priceCell.textContent = formatMoney(new Decimal(expense.price));
+
+    textCell(row, expense.check_number);
+    textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
+    textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
+}
+
 /* ---------- the day ---------- */
 
 async function loadDay(): Promise<void> {
@@ -516,7 +545,7 @@ async function loadDay(): Promise<void> {
         if (thisRequest !== requestCounter) return;
         renderDay(day);
     } catch (err) {
-        if (thisRequest === requestCounter) showMessage(String(err), true);
+        if (thisRequest === requestCounter) showPageError(String(err));
     }
 }
 
@@ -531,35 +560,7 @@ function renderDay(day: ExpensesDay): void {
     expensesBody.innerHTML = "";
     day.expenses.forEach((expense) => {
         const row = expensesBody.insertRow();
-        row.insertCell().textContent = expense.exp_time;
-
-        // company and invoice number sit under the item name to keep this table narrow
-        const supplier = [expense.company, expense.invoice_number ? `Invoice ${expense.invoice_number}` : null]
-            .filter(Boolean).join(" · ");
-        itemCell(row, expense, supplier || null);
-
-        const byCell = row.insertCell();
-        byCell.className = "by_cell";
-        byCell.textContent = expense.added_by ?? "-";
-
-        const paymentCell = row.insertCell();
-        const paymentBadge = document.createElement("span");
-        paymentBadge.className = `payment_badge ${expense.payment_method === "CHECK" ? "check" : "cash"}`;
-        paymentBadge.textContent = expense.payment_method === "CHECK" ? "Check" : "Cash";
-        paymentCell.appendChild(paymentBadge);
-        if (expense.check_number) {
-            const checkNo = document.createElement("span");
-            checkNo.className = "check_no";
-            checkNo.textContent = `No. ${expense.check_number}`;
-            paymentCell.appendChild(checkNo);
-        }
-
-        textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
-        textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
-
-        const priceCell = row.insertCell();
-        priceCell.className = "num";
-        priceCell.textContent = formatMoney(new Decimal(expense.price));
+        expenseCells(row, expense);
 
         const actionCell = row.insertCell();
         if (today) actionCell.appendChild(deleteButton(expense.exp_id));
@@ -575,7 +576,7 @@ async function loadMonth(): Promise<void> {
         if (thisRequest !== requestCounter) return;
         renderMonth(month);
     } catch (err) {
-        if (thisRequest === requestCounter) showMessage(String(err), true);
+        if (thisRequest === requestCounter) showPageError(String(err));
     }
 }
 
@@ -586,19 +587,7 @@ function renderMonth(month: ExpensesMonth): void {
 
     monthBody.innerHTML = "";
     month.expenses.forEach((expense) => {
-        const row = monthBody.insertRow();
-        textCell(row, formatIsoDay(expense.exp_date), "check_date");
-        itemCell(row, expense, null);
-        textCell(row, expense.company);
-        textCell(row, expense.invoice_number);
-
-        const priceCell = row.insertCell();
-        priceCell.className = "num";
-        priceCell.textContent = formatMoney(new Decimal(expense.price));
-
-        textCell(row, expense.check_number);
-        textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
-        textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
+        expenseCells(monthBody.insertRow(), expense);
     });
 }
 
@@ -635,7 +624,7 @@ function deleteButton(expId: number): HTMLButtonElement {
             await deleteExpense(expId);
             await loadDay();
         } catch (err) {
-            showMessage(String(err), true);
+            showPageError(String(err));
         }
     });
     return button;

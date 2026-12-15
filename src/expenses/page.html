@@ -25,11 +25,107 @@
             <span id="period_label">Today</span>
             <button type="button" class="icon_btn" id="period_next" aria-label="Next day" disabled>›</button>
         </div>
+        <button type="button" class="btn btn_primary" id="open_expense">+ Add expense</button>
     </div>
 
     <main class="expenses_page">
+        <p class="limit_msg error" id="page_msg" hidden></p>
+
+        <section class="day_panel" id="day_panel" role="tabpanel" aria-labelledby="tab_day">
+            <div class="day_head">
+                <h2 class="panel_title">Expenses for the day</h2>
+            </div>
+
+            <div class="total_card">
+                <div>
+                    <span class="stat_label">Total spent</span>
+                    <span class="stat_value" id="total_spent">Rs. 0.00</span>
+                </div>
+                <span class="count_badge" id="expense_count">0 expenses</span>
+            </div>
+
+            <section class="check_limit_card">
+                <div class="check_limit_info">
+                    <span class="stat_label">Daily check limit</span>
+                    <span class="check_limit_value" id="daily_check_limit_display">Rs. 160,000.00</span>
+                    <small id="daily_check_limit_note">Maximum total value of checks issued per day</small>
+                </div>
+                <form class="limit_form" id="limit_form" novalidate>
+                    <label class="field">
+                        <span>Limit (Rs.)</span>
+                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00" disabled>
+                        <small class="field_error" id="err_limit" hidden></small>
+                    </label>
+                    <div class="limit_actions">
+                        <button type="button" class="btn" id="edit_limit">Edit limit</button>
+                        <button type="submit" class="btn btn_primary" id="save_limit" hidden>Save limit</button>
+                        <button type="button" class="btn" id="cancel_limit" hidden>Cancel</button>
+                    </div>
+                    <small class="limit_msg" id="limit_msg" hidden></small>
+                </form>
+            </section>
+
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Item</th>
+                            <th>Company</th>
+                            <th>Invoice no.</th>
+                            <th class="num">Amount</th>
+                            <th>Check no.</th>
+                            <th>Check issued</th>
+                            <th>Check due</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="expenses_body"></tbody>
+                </table>
+                <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
+            </div>
+        </section>
+
+        <section class="day_panel" id="month_panel" role="tabpanel" aria-labelledby="tab_month" hidden>
+            <div class="day_head">
+                <h2 class="panel_title">Expenses for the month</h2>
+            </div>
+
+            <div class="total_card">
+                <div>
+                    <span class="stat_label">Total spent this month</span>
+                    <span class="stat_value" id="month_total">Rs. 0.00</span>
+                </div>
+                <span class="count_badge" id="month_count">0 expenses</span>
+            </div>
+
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Item</th>
+                            <th>Company</th>
+                            <th>Invoice no.</th>
+                            <th class="num">Amount</th>
+                            <th>Check no.</th>
+                            <th>Check issued</th>
+                            <th>Check due</th>
+                        </tr>
+                    </thead>
+                    <tbody id="month_body"></tbody>
+                </table>
+                <p class="empty" id="month_empty" hidden>No expenses recorded for this month.</p>
+            </div>
+        </section>
+    </main>
+
+    <dialog class="expense_dialog" id="expense_dialog" aria-labelledby="expense_dialog_title">
         <form class="expense_form" id="expense_form" novalidate autocomplete="off">
-            <h2 class="panel_title">Add an expense</h2>
+            <div class="day_head">
+                <h2 class="panel_title" id="expense_dialog_title">Add an expense</h2>
+                <button type="button" class="btn" id="close_expense">Close</button>
+            </div>
             <p class="today_hint" id="today_hint">Recorded for today</p>
 
             <label class="field">
@@ -94,94 +190,7 @@
 
             <button type="submit" class="btn btn_primary" id="submit_expense">Add expense</button>
         </form>
-
-        <section class="day_panel" id="day_panel" role="tabpanel" aria-labelledby="tab_day">
-            <div class="day_head">
-                <h2 class="panel_title">Expenses for the day</h2>
-            </div>
-
-            <div class="total_card">
-                <div>
-                    <span class="stat_label">Total spent</span>
-                    <span class="stat_value" id="total_spent">Rs. 0.00</span>
-                </div>
-                <span class="count_badge" id="expense_count">0 expenses</span>
-            </div>
-
-            <section class="check_limit_card">
-                <div class="check_limit_info">
-                    <span class="stat_label">Daily check limit</span>
-                    <span class="check_limit_value" id="daily_check_limit_display">Rs. 160,000.00</span>
-                    <small id="daily_check_limit_note">Maximum total value of checks issued per day</small>
-                </div>
-                <form class="limit_form" id="limit_form" novalidate>
-                    <label class="field">
-                        <span>Limit (Rs.)</span>
-                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00" disabled>
-                        <small class="field_error" id="err_limit" hidden></small>
-                    </label>
-                    <div class="limit_actions">
-                        <button type="button" class="btn" id="edit_limit">Edit limit</button>
-                        <button type="submit" class="btn btn_primary" id="save_limit" hidden>Save limit</button>
-                        <button type="button" class="btn" id="cancel_limit" hidden>Cancel</button>
-                    </div>
-                    <small class="limit_msg" id="limit_msg" hidden></small>
-                </form>
-            </section>
-
-            <div class="table_box">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Time</th>
-                            <th>Item</th>
-                            <th>By</th>
-                            <th>Payment</th>
-                            <th>Check issued</th>
-                            <th>Check due</th>
-                            <th class="num">Amount</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody id="expenses_body"></tbody>
-                </table>
-                <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
-            </div>
-        </section>
-
-        <section class="day_panel" id="month_panel" role="tabpanel" aria-labelledby="tab_month" hidden>
-            <div class="day_head">
-                <h2 class="panel_title">Expenses for the month</h2>
-            </div>
-
-            <div class="total_card">
-                <div>
-                    <span class="stat_label">Total spent this month</span>
-                    <span class="stat_value" id="month_total">Rs. 0.00</span>
-                </div>
-                <span class="count_badge" id="month_count">0 expenses</span>
-            </div>
-
-            <div class="table_box">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th>Item</th>
-                            <th>Company</th>
-                            <th>Invoice no.</th>
-                            <th class="num">Amount</th>
-                            <th>Check no.</th>
-                            <th>Check issued</th>
-                            <th>Check due</th>
-                        </tr>
-                    </thead>
-                    <tbody id="month_body"></tbody>
-                </table>
-                <p class="empty" id="month_empty" hidden>No expenses recorded for this month.</p>
-            </div>
-        </section>
-    </main>
+    </dialog>
 </body>
 
 </html>
