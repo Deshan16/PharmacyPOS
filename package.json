@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "fuser -k 1420/tcp || true",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",

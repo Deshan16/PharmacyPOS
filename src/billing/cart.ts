@@ -22,6 +22,8 @@ export interface Order {
 	/** Decimal string representation of the applied discount. */
 	discount: string;
 	payment_method: string;
+	/** Money handed over, stored so the receipt can be reprinted exactly. */
+	amount_paid: string;
 	status: string;
 	/** Typed in the checkout window; `null` when left blank (receipt prints "Walk-In Customer"). */
 	customer_name: string | null;

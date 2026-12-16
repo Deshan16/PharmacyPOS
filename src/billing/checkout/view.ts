@@ -156,6 +156,7 @@ async function completeSale(): Promise<void> {
             discount: result.discount.toFixed(2),
             payment_method: paymentMethod.value,
             status: STATUS_COMPLETE,
+            amount_paid: (result.paid ?? result.payable).toFixed(2),
             customer_name: optionalText(customerName.value),
             customer_mobile: optionalText(customerMobile.value),
             items: [...cart.items],

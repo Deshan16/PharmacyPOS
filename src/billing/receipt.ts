@@ -37,7 +37,7 @@ const COL_QTY = COL_UP - 22;
 const LOGO_MAX_W = 36;
 const LOGO_MAX_H = 32;
 
-const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment" };
+export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment" };
 
 // ---------------------------------------------------------------------------------------------
 // Logo
@@ -57,6 +57,9 @@ const logoFiles = import.meta.glob<string>("../assets/logo.{png,jpg,jpeg}", {
     query: "?url",
     import: "default"
 });
+
+/** For showing the logo on screen; `undefined` when there is no logo file. */
+export const logoUrl: string | undefined = Object.values(logoFiles)[0];
 
 let logoPromise: Promise<Logo | null> | null = null;
 
@@ -103,17 +106,17 @@ function imageSize(blob: Blob): Promise<{ width: number, height: number }> {
 // ---------------------------------------------------------------------------------------------
 
 /** 1209.6 -> "1,209.60" */
-const num = (value: Decimal): string => {
+export const num = (value: Decimal): string => {
     const [whole, cents] = value.toFixed(2).split(".");
     return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${cents}`;
 };
 const rs = (value: Decimal): string => `Rs. ${num(value)}`;
 
 /** "2026-12-10" -> "10-12-2026" */
-const dayMonthYear = (isoDate: string): string => isoDate.split("-").reverse().join("-");
+export const dayMonthYear = (isoDate: string): string => isoDate.split("-").reverse().join("-");
 
 /** 30 -> "30.00", 0.125 -> "0.125" (always at least 2 decimals, at most 4). */
-const quantityText = (value: Decimal): string =>
+export const quantityText = (value: Decimal): string =>
     value.decimalPlaces() > 2 ? value.toDecimalPlaces(4).toFixed() : value.toFixed(2);
 
 /**
@@ -121,7 +124,7 @@ const quantityText = (value: Decimal): string =>
  *
  * @returns The y position (mm) just below the last line, so the caller can size the page.
  */
-export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid: string, change: string, logo: Logo | null): number {
+export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid: string | null, change: string, logo: Logo | null): number {
     const subtotal = new Decimal(order.total_amount);
     const discount = new Decimal(order.discount);
     const payable = subtotal.minus(discount);
@@ -223,11 +226,16 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid
     }
     field("Total:", rs(payable), true);
     
-    const amountPaid = new Decimal(paid);
     const method = PAYMENT_LABEL[order.payment_method] ?? order.payment_method;
-    field(`${method} (${dayMonthYear(orderInfo.order_date)}):`, rs(amountPaid));
-    field("Total paid:", rs(amountPaid));
-    if (order.payment_method === "cash") field("Change:", rs(new Decimal(change)));
+    if (paid === null) {
+        // Sales made before the amount paid was stored: don't print a figure we don't know.
+        field("Payment:", method);
+    } else {
+        const amountPaid = new Decimal(paid);
+        field(`${method} (${dayMonthYear(orderInfo.order_date)}):`, rs(amountPaid));
+        field("Total paid:", rs(amountPaid));
+        if (order.payment_method === "cash") field("Change:", rs(new Decimal(change)));
+    }
     rule();
     
     centered(SHOP.footer, FONT, true);
@@ -244,7 +252,7 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid
  * @param change - Formatted decimal string of the change returned to the customer.
  * @returns Raw PDF file bytes ready to be written to disk or sent to a printer.
  */
-export async function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: string, change: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: string | null, change: string): Promise<Uint8Array<ArrayBuffer>> {
     const logo = await getLogo();
     
     // Pass 1: draw on a very tall page just to learn how tall the receipt is.
@@ -268,7 +276,9 @@ export async function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, pa
  * @param orderId - Unique order ID used to name the output PDF file.
  * @throws Rejects if Tauri's `fs` plugin lacks permission or encounters a disk I/O error.
  */
-export async function saveReceipt(bytes: Uint8Array, orderId: number): Promise<void> {
+export async function saveReceipt(bytes: Uint8Array, orderId: number, suffix = ""): Promise<string> {
     await mkdir("receipts", { baseDir: BaseDirectory.Document, recursive: true });
-    await writeFile(`receipts/receipt-${orderId}.pdf`, bytes, { baseDir: BaseDirectory.Document });
+    const path = `receipts/receipt-${orderId}${suffix}.pdf`;
+    await writeFile(path, bytes, { baseDir: BaseDirectory.Document });
+    return path;
 }

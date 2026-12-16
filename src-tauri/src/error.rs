@@ -7,14 +7,17 @@
 //! 2. A generic, safe message string is serialized across the Tauri IPC boundary so internal
 //!    schema details are never exposed to the frontend.
 
-use std::{io::Write};
+use std::{io::Write, path::PathBuf, sync::OnceLock};
 
-/// Appends a timestamped error entry to `log.txt` in the current working directory.
+pub static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Appends a timestamped error entry to `~/.local/share/com.deshan.ph-t-3/logs/log.txt` in the current working directory.
 ///
 /// Silently ignores file I/O failures so logging errors never mask or panic during
 /// application error handling.
 fn log_to_file(msg: String) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("log.txt") {
+    let Some(dir) = LOG_DIR.get() else { return; };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) {
         let now = chrono::Local::now();
         let _ = writeln!(f, "{:=^80}", format!("[{}::{}]", now.date_naive(), now.time()));
         let _ = writeln!(f, "{}", msg);

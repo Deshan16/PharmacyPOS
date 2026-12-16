@@ -37,7 +37,8 @@ export default defineConfig(() => ({
 				add_stock: resolve(__dirname, "src/add_stock/page.html"),
 				sales: resolve(__dirname, "src/sales/page.html"),
 				user: resolve(__dirname, "src/user/page.html"),
-				expense: resolve(__dirname, "src/expenses/page.html")
+				expense: resolve(__dirname, "src/expenses/page.html"),
+				receipts: resolve(__dirname, "src/receipts/page.html"),
 			}
 		}
 	}

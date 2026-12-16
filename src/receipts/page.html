@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Receipts</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+</head>
+
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Receipts</span></div>
+        <button id="refresh" aria-label="Refresh">↻</button>
+    </div>
+
+    <main class="receipts">
+        <section class="receipt_side">
+            <div class="search">
+                <input type="text" id="search_text" placeholder="Invoice no., customer or mobile" autocomplete="off">
+            </div>
+            <div class="receipt_list" id="receipt_list"></div>
+        </section>
+
+        <section class="receipt_view">
+            <div class="receipt_scroll">
+                <p class="empty" id="no_selection">Select a sale to see its receipt.</p>
+                <article class="paper" id="paper" aria-label="Receipt" hidden></article>
+            </div>
+            <div class="receipt_actions">
+                <span id="print_status" role="status"></span>
+                <button class="btn btn_primary" id="print" disabled>Print receipt</button>
+            </div>
+        </section>
+    </main>
+</body>
+
+</html>
