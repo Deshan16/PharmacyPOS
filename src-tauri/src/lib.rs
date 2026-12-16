@@ -61,7 +61,10 @@ pub fn run() {
             expenses::issue_expense_check,
             expenses::reschedule_expense_check,
             expenses::get_expense_settings,
-            expenses::update_daily_check_limit
+            expenses::update_daily_check_limit,
+            expenses::list_unpaid_cash,
+            expenses::pay_cash_expense,
+            expenses::reschedule_cash_expense
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

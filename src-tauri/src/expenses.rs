@@ -7,6 +7,9 @@
 //! Every day has a configurable maximum total value of checks. An allocated check counts on its
 //! planned day and an issued check on the day it was written. Each time a check is allocated,
 //! moved to another day or issued, that day's total is checked against the limit.
+//!
+//! A cash expense is paid at once, or *later* on an agreed day (`cash_pay_date`). Until it is
+//! marked paid (`cash_paid_date`) it is money still owed and does not leave the cash drawer.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -27,7 +30,7 @@ const CREDIT_PERIOD_MAX: u32 = 3650;
 /// Most checks one expense can be split into.
 const CHECKS_MAX: usize = 50;
 
-const ALLOCATED: &str = "ALLOCATED";
+// const ALLOCATED: &str = "ALLOCATED";
 const ISSUED: &str = "ISSUED";
 
 /// One planned check of a new expense: how much, and the day it is meant to be written.
@@ -59,6 +62,9 @@ pub struct NewExpense {
     /// Required (and must add up to `price`) when `payment_method` is `"CHECK"`, not allowed for cash.
     #[serde(default)]
     pub checks: Vec<NewCheck>,
+    /// Cash to be paid later: the agreed day. `None`: paid now. Not allowed for checks.
+    #[serde(default)]
+    pub cash_pay_date: Option<NaiveDate>,
 }
 
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -93,6 +99,10 @@ pub struct ExpenseRow {
     pub credit_period_days: Option<i32>,
     /// `exp_date` plus the credit period. `None` when no credit period was given.
     pub due_date: Option<NaiveDate>,
+    /// The agreed day of a cash expense paid later.
+    pub cash_pay_date: Option<NaiveDate>,
+    /// The day that money was handed over. `None` while still owed.
+    pub cash_paid_date: Option<NaiveDate>,
     /// The checks of an expense paid by check (empty for cash). Filled in after the row is read.
     #[sqlx(skip)]
     pub checks: Vec<ExpenseCheck>,
@@ -172,6 +182,25 @@ pub async fn reschedule_expense_check(
 ) -> Result<(), AppErrors> {
     require_admin(&session)?;
     move_check(pool.inner(), Local::now().date_naive(), check_id, planned_date).await
+}
+
+/// Every cash expense still owed, whenever it was recorded, earliest pay day first.
+#[tauri::command]
+pub async fn list_unpaid_cash(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<ExpenseRow>, AppErrors> {
+    require_admin(&session)?;
+    unpaid_cash(pool.inner()).await
+}
+
+#[tauri::command]
+pub async fn pay_cash_expense(pool: State<'_, MySqlPool>, session: State<'_, Session>, exp_id: i32, paid_date: NaiveDate) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    mark_cash_paid(pool.inner(), Local::now().date_naive(), exp_id, paid_date).await
+}
+
+#[tauri::command]
+pub async fn reschedule_cash_expense(pool: State<'_, MySqlPool>, session: State<'_, Session>, exp_id: i32, pay_date: NaiveDate) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    move_cash_pay_date(pool.inner(), Local::now().date_naive(), exp_id, pay_date).await
 }
 
 #[tauri::command]
@@ -292,6 +321,15 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
         return Err(invalid("Cash expenses cannot have checks"));
     }
 
+    if let Some(pay_date) = expense.cash_pay_date {
+        if expense.payment_method != "CASH" {
+            return Err(invalid("Only cash expenses can have a cash pay day"));
+        }
+        if pay_date < today {
+            return Err(invalid("The pay day cannot be a day that has already passed"));
+        }
+    }
+
     let note = clean_optional(&expense.note, NOTE_MAX, "The note")?;
     Ok(CleanExpense {
         name: name.to_string(), note, company, invoice_number,
@@ -353,8 +391,8 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
 
     let saved = sqlx::query("
             INSERT INTO Expens (name, price, note, exp_date, exp_time, user_id, payment_method,
-                                company, invoice_number, credit_period_days, due_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                company, invoice_number, credit_period_days, due_date, cash_pay_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(clean.name)
         .bind(expense.price)
@@ -367,6 +405,7 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
         .bind(clean.invoice_number)
         .bind(clean.credit_period_days)
         .bind(clean.due_date)
+        .bind(expense.cash_pay_date)
         .execute(&mut *tx)
         .await
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
@@ -482,7 +521,7 @@ macro_rules! expense_select {
     SELECT e.exp_id, e.name, e.price, e.note, TIME_FORMAT(e.exp_time, '%H:%i') AS exp_time,
            COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS added_by,
            e.payment_method, e.exp_date, e.company, e.invoice_number,
-           e.credit_period_days, e.due_date
+           e.credit_period_days, e.due_date, e.cash_pay_date, e.cash_paid_date
     FROM Expens e
     LEFT JOIN Users u ON u.user_id = e.user_id"
     };
@@ -556,6 +595,63 @@ pub async fn expenses_in_month(pool: &MySqlPool, date: NaiveDate) -> Result<Expe
     Ok(ExpensesMonth { year: start.year(), month: start.month(), total, expenses })
 }
 
+pub async fn unpaid_cash(pool: &MySqlPool) -> Result<Vec<ExpenseRow>, AppErrors> {
+    sqlx::query_as::<_, ExpenseRow>(concat!(expense_select!(), "
+            WHERE e.payment_method = 'CASH' AND e.cash_pay_date IS NOT NULL AND e.cash_paid_date IS NULL
+            ORDER BY e.cash_pay_date ASC, e.exp_id ASC;"))
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
+}
+
+fn not_owed() -> AppErrors {
+    AppErrors::InvalidInput("That expense is already paid or no longer exists".to_string())
+}
+
+/// Records the day an owed cash expense was paid.
+pub async fn mark_cash_paid(pool: &MySqlPool, today: NaiveDate, exp_id: i32, paid_date: NaiveDate) -> Result<(), AppErrors> {
+    if paid_date > today {
+        return Err(AppErrors::InvalidInput("The day it was paid cannot be in the future".to_string()));
+    }
+    let res = sqlx::query("
+            UPDATE Expens SET cash_paid_date = ?
+            WHERE exp_id = ? AND payment_method = 'CASH' AND cash_pay_date IS NOT NULL
+              AND cash_paid_date IS NULL AND exp_date <= ?;
+        ")
+        .bind(paid_date)
+        .bind(exp_id)
+        .bind(paid_date)
+        .execute(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    if res.rows_affected() == 0 {
+        return Err(AppErrors::InvalidInput(
+            "Could not mark it paid: it is already paid, or that day is before the expense was recorded".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Moves the agreed pay day of an owed cash expense.
+pub async fn move_cash_pay_date(pool: &MySqlPool, today: NaiveDate, exp_id: i32, pay_date: NaiveDate) -> Result<(), AppErrors> {
+    if pay_date < today {
+        return Err(AppErrors::InvalidInput("The pay day cannot be a day that has already passed".to_string()));
+    }
+    let res = sqlx::query("
+            UPDATE Expens SET cash_pay_date = ?
+            WHERE exp_id = ? AND payment_method = 'CASH' AND cash_pay_date IS NOT NULL AND cash_paid_date IS NULL;
+        ")
+        .bind(pay_date)
+        .bind(exp_id)
+        .execute(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    if res.rows_affected() == 0 {
+        return Err(not_owed());
+    }
+    Ok(())
+}
+
 /// Removes one of today's expenses. Its checks go with it (`ON DELETE CASCADE`).
 pub async fn remove_expense(pool: &MySqlPool, exp_id: i32, today: NaiveDate) -> Result<(), AppErrors> {
     let res = sqlx::query("DELETE FROM Expens WHERE exp_id = ? AND exp_date = ?;")
@@ -585,6 +681,7 @@ mod tests {
         NewExpense {
             name: "Electricity bill".into(), price: money(125_000_00), note: None, payment_method: "CASH".into(),
             company: None, invoice_number: None, credit_period_days: None, checks: vec![],
+            cash_pay_date: None,
         }
     }
 
@@ -655,6 +752,16 @@ mod tests {
     fn cash_cannot_carry_checks() {
         let cash_with_checks = NewExpense { checks: vec![check_of(125_000_00, today())], ..cash() };
         assert_eq!(message(validate(&cash_with_checks, today())), "Cash expenses cannot have checks");
+    }
+
+    #[test]
+    fn cash_can_be_paid_today_or_later_but_checks_have_no_cash_pay_day() {
+        assert!(validate(&NewExpense { cash_pay_date: Some(today()), ..cash() }, today()).is_ok());
+        assert!(validate(&NewExpense { cash_pay_date: Some(date(2026, 12, 20)), ..cash() }, today()).is_ok());
+        assert_eq!(message(validate(&NewExpense { cash_pay_date: Some(date(2026, 12, 15)), ..cash() }, today())),
+                   "The pay day cannot be a day that has already passed");
+        assert_eq!(message(validate(&NewExpense { cash_pay_date: Some(today()), ..by_check() }, today())),
+                   "Only cash expenses can have a cash pay day");
     }
 
     #[test]

@@ -83,7 +83,7 @@ pub struct SalesSummary {
      /// Net sales revenue collected via QR payments.
     #[serde(with = "rust_decimal::serde::str")]
     pub qr_total: Decimal,
-    /// Sum of expenses recorded in the period (paid from cash).
+    /// Cash paid out for expenses in the period. Checks and cash still owed are not included.
     #[serde(with = "rust_decimal::serde::str")]
     pub expenses_total: Decimal,
     /// Cash left in the drawer: `cash_total - expenses_total` (can be negative).
@@ -206,8 +206,12 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
     let expenses_total = sqlx::query_scalar::<_, Decimal>("
             SELECT COALESCE(SUM(price), 0)
             FROM Expens
-            WHERE exp_date >= ? AND exp_date < ?;
+            WHERE payment_method = 'CASH'
+              AND ((cash_pay_date IS NULL AND exp_date >= ? AND exp_date < ?)
+                OR (cash_paid_date >= ? AND cash_paid_date < ?));
         ")
+        .bind(start)
+        .bind(end)
         .bind(start)
         .bind(end)
         .fetch_one(pool)

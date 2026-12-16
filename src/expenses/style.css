@@ -181,6 +181,7 @@ td { vertical-align: top; }
 .checks_table th { white-space: nowrap; }
 .check_actions { white-space: nowrap; text-align: right; }
 .check_actions .btn + .btn { margin-left: 6px; }
+.check_actions .inline_input { width: auto; margin-right: 6px; }
 .small_btn { min-height: 0; padding: 6px 12px; font-size: 12px; }
 .inline_input {
     width: 100%; min-width: 120px; height: 34px; padding: 0 10px;
@@ -205,3 +206,9 @@ td { vertical-align: top; }
     .tab { flex: 1; padding: 9px 8px; }
     .period_nav { justify-content: space-between; }
 }
+
+/* ---------- cash paid later ---------- */
+#other_type_field[hidden], #pay_date_field[hidden], .cash_fields[hidden], .owed_card[hidden], .owed_note[hidden] { display: none; }
+.cash_fields { display: flex; flex-direction: column; gap: 18px; }
+.owed_card { display: flex; flex-direction: column; gap: 10px; }
+.owed_note { margin: -10px 0 0; color: var(--expiring-edge); font-size: 12px; }

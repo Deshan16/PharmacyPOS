@@ -43,6 +43,23 @@
                 </div>
                 <span class="count_badge" id="expense_count">0 expenses</span>
             </div>
+            <p class="owed_note" id="day_owed" hidden></p>
+
+            <section class="owed_card" id="owed_card" hidden>
+                <div class="checks_head">
+                    <h3 class="alloc_title">Cash to pay</h3>
+                    <small class="alloc_summary" id="owed_total"></small>
+                </div>
+                <div class="checks_scroll">
+                    <table class="checks_table">
+                        <thead>
+                            <tr><th>Pay on</th><th>Bill type</th><th>Company</th><th>Invoice no.</th><th class="num">Amount</th><th></th></tr>
+                        </thead>
+                        <tbody id="owed_body"></tbody>
+                    </table>
+                </div>
+                <p class="form_msg error" id="owed_msg" hidden></p>
+            </section>
 
             <section class="check_limit_card">
                 <div class="check_limit_info">
@@ -73,7 +90,7 @@
                             <th>Bill type</th>
                             <th>Invoice no.</th>
                             <th class="num">Amount</th>
-                            <th>Due date</th>
+                            <th>Due / pay date</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -96,6 +113,7 @@
                 </div>
                 <span class="count_badge" id="month_count">0 expenses</span>
             </div>
+            <p class="owed_note" id="month_owed" hidden></p>
 
             <div class="table_box">
                 <table>
@@ -105,7 +123,7 @@
                             <th>Bill type</th>
                             <th>Invoice no.</th>
                             <th class="num">Amount</th>
-                            <th>Due date</th>
+                            <th>Due / pay date</th>
                         </tr>
                     </thead>
                     <tbody id="month_body"></tbody>
@@ -125,7 +143,18 @@
 
             <label class="field">
                 <span>Bill type</span>
-                <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Electricity bill, Medicine purchase" autocomplete="off">
+                <select id="exp_bill_type">
+                    <option value="" disabled selected>Select a bill type</option>
+                    <option value="Cash bill">Cash bill</option>
+                    <option value="Credit bill">Credit bill</option>
+                    <option value="OTHER">Other</option>
+                </select>
+                <small class="field_error" id="err_bill_type" hidden></small>
+            </label>
+
+            <label class="field" id="other_type_field" hidden>
+                <span>Other bill type</span>
+                <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Electricity bill, Repairs" autocomplete="off">
                 <small class="field_error" id="err_name" hidden></small>
             </label>
 
@@ -161,6 +190,21 @@
                     <option value="CHECK">Check</option>
                 </select>
             </label>
+
+            <div id="cash_fields" class="cash_fields">
+                <label class="field">
+                    <span>When is the cash paid?</span>
+                    <select id="exp_cash_when">
+                        <option value="NOW">Paid now</option>
+                        <option value="LATER">Pay later</option>
+                    </select>
+                </label>
+                <label class="field" id="pay_date_field" hidden>
+                    <span>Pay on</span>
+                    <input type="date" id="exp_pay_date">
+                    <small class="field_error" id="err_pay_date" hidden></small>
+                </label>
+            </div>
 
             <div class="check_fields" id="check_fields" hidden>
                 <div class="alloc_head">

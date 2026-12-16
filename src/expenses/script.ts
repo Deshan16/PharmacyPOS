@@ -18,6 +18,8 @@ interface NewExpense {
     invoice_number: string | null,
     credit_period_days: number | null,
     checks: NewCheck[],
+    /** Cash paid later: the agreed day. `null`: paid now. */
+    cash_pay_date: string | null,
 }
 
 interface ExpenseCheck {
@@ -49,6 +51,10 @@ interface ExpenseRow {
     credit_period_days: number | null,
     /** The day the expense was recorded plus the credit period. */
     due_date: string | null,
+    /** The agreed day of a cash expense paid later. */
+    cash_pay_date: string | null,
+    /** The day that money was handed over; `null` while still owed. */
+    cash_paid_date: string | null,
     checks: ExpenseCheck[],
 }
 
@@ -92,6 +98,20 @@ if (!isAdmin(user)) {
 
 const form = mustGet<HTMLFormElement>("#expense_form");
 const nameInput = mustGet<HTMLInputElement>("#exp_name");
+const billTypeInput = mustGet<HTMLSelectElement>("#exp_bill_type");
+const billTypeError = mustGet<HTMLElement>("#err_bill_type");
+const otherTypeField = mustGet<HTMLElement>("#other_type_field");
+const cashFields = mustGet<HTMLElement>("#cash_fields");
+const cashWhenInput = mustGet<HTMLSelectElement>("#exp_cash_when");
+const payDateField = mustGet<HTMLElement>("#pay_date_field");
+const payDateInput = mustGet<HTMLInputElement>("#exp_pay_date");
+const payDateError = mustGet<HTMLElement>("#err_pay_date");
+const owedCard = mustGet<HTMLElement>("#owed_card");
+const owedBody = mustGet<HTMLTableSectionElement>("#owed_body");
+const owedTotal = mustGet<HTMLElement>("#owed_total");
+const owedMessage = mustGet<HTMLParagraphElement>("#owed_msg");
+const dayOwed = mustGet<HTMLElement>("#day_owed");
+const monthOwed = mustGet<HTMLElement>("#month_owed");
 const companyInput = mustGet<HTMLInputElement>("#exp_company");
 const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
 const priceInput = mustGet<HTMLInputElement>("#exp_price");
@@ -196,6 +216,18 @@ function rescheduleExpenseCheck(checkId: number, plannedDate: string): Promise<v
     return invoke("reschedule_expense_check", { checkId: checkId, plannedDate: plannedDate });
 }
 
+function listUnpaidCash(): Promise<ExpenseRow[]> {
+    return invoke<ExpenseRow[]>("list_unpaid_cash");
+}
+
+function payCashExpense(expId: number, paidDate: string): Promise<void> {
+    return invoke("pay_cash_expense", { expId: expId, paidDate: paidDate });
+}
+
+function rescheduleCashExpense(expId: number, payDate: string): Promise<void> {
+    return invoke("reschedule_cash_expense", { expId: expId, payDate: payDate });
+}
+
 function getExpenseSettings(): Promise<ExpenseSettings> {
     return invoke<ExpenseSettings>("get_expense_settings");
 }
@@ -241,7 +273,7 @@ function optionalText(text: string): string | null {
     return value === "" ? null : value;
 }
 
-function setFieldError(input: HTMLInputElement, errorEl: HTMLElement, message: string | null): void {
+function setFieldError(input: HTMLInputElement | HTMLSelectElement, errorEl: HTMLElement, message: string | null): void {
     errorEl.hidden = message === null;
     errorEl.textContent = message ?? "";
     input.classList.toggle("invalid", message !== null);
@@ -426,13 +458,15 @@ addAllocButton.addEventListener("click", addNextAllocRow);
 /* ---------- the form ---------- */
 
 function validateForm(): NewExpense | null {
-    const name = nameInput.value.trim();
+    const isOther = billTypeInput.value === "OTHER";
+    const name = isOther ? nameInput.value.trim() : billTypeInput.value;
     const price = parseDecimal(priceInput.value);
     const paymentMethod = paymentMethodInput.value as "CASH" | "CHECK";
     const credit = creditDays();
 
+    const billTypeProblem = billTypeInput.value === "" ? "Select the bill type" : null;
     let nameProblem: string | null = null;
-    if (name === "") nameProblem = "Enter the bill type";
+    if (isOther && name === "") nameProblem = "Enter the bill type";
     else if (Array.from(name).length > NAME_MAX) nameProblem = `The bill type is too long (${NAME_MAX} characters at most)`;
 
     let priceProblem: string | null = null;
@@ -467,17 +501,25 @@ function validateForm(): NewExpense | null {
         }
     }
 
+    const payLater = paymentMethod === "CASH" && cashWhenInput.value === "LATER";
+    const payDateProblem = payLater && (!payDateInput.value || payDateInput.value < toIso(new Date()))
+        ? "Pick today or a later day" : null;
+
+    setFieldError(billTypeInput, billTypeError, billTypeProblem);
+    setFieldError(payDateInput, payDateError, payDateProblem);
     setFieldError(nameInput, nameError, nameProblem);
     setFieldError(priceInput, priceError, priceProblem);
     setFieldError(creditInput, creditError, creditProblem);
     allocError.hidden = allocProblem === null;
     allocError.textContent = allocProblem ?? "";
 
-    if (nameProblem) nameInput.focus();
+    if (billTypeProblem) billTypeInput.focus();
+    else if (nameProblem) nameInput.focus();
     else if (priceProblem) priceInput.focus();
     else if (creditProblem) creditInput.focus();
+    else if (payDateProblem) payDateInput.focus();
     else if (allocProblem) (firstBadAllocInput ?? addAllocButton).focus();
-    if (nameProblem || priceProblem || creditProblem || allocProblem || price === null) return null;
+    if (billTypeProblem || payDateProblem || nameProblem || priceProblem || creditProblem || allocProblem || price === null) return null;
 
     return {
         name: name,
@@ -488,6 +530,7 @@ function validateForm(): NewExpense | null {
         invoice_number: optionalText(invoiceInput.value),
         credit_period_days: credit,
         checks: paymentMethod === "CHECK" ? checks : [],
+        cash_pay_date: payLater ? payDateInput.value : null,
     };
 }
 
@@ -496,6 +539,11 @@ function resetForm(): void {
     form.reset();
     clearAllocRows();
     checkFields.hidden = true;
+    otherTypeField.hidden = true;
+    cashFields.hidden = false;
+    payDateField.hidden = true;
+    setFieldError(billTypeInput, billTypeError, null);
+    setFieldError(payDateInput, payDateError, null);
     formMessage.hidden = true;
     [nameInput, priceInput, creditInput].forEach((input) => input.classList.remove("invalid"));
     [nameError, priceError, creditError].forEach((el) => { el.hidden = true; });
@@ -508,7 +556,7 @@ function resetForm(): void {
 openExpenseButton.addEventListener("click", () => {
     resetForm();
     expenseDialog.showModal();
-    nameInput.focus();
+    billTypeInput.focus();
 });
 closeExpenseButton.addEventListener("click", () => expenseDialog.close());
 // Close button, Escape key, or anything else that closes the popup: the next time it opens it is empty.
@@ -536,12 +584,32 @@ form.addEventListener("keydown", (event: KeyboardEvent) => {
 paymentMethodInput.addEventListener("change", () => {
     const isCheck = paymentMethodInput.value === "CHECK";
     checkFields.hidden = !isCheck;
+    cashFields.hidden = isCheck;
     allocError.hidden = true;
     if (isCheck && allocRows.length === 0) {
         const price = parseDecimal(priceInput.value);
         addAllocRow(price !== null && price.gt(0) ? price.toFixed(2) : "", toIso(new Date()));
     }
 });
+
+billTypeInput.addEventListener("change", () => {
+    otherTypeField.hidden = billTypeInput.value !== "OTHER";
+    setFieldError(billTypeInput, billTypeError, null);
+    if (!otherTypeField.hidden) nameInput.focus();
+});
+
+cashWhenInput.addEventListener("change", () => {
+    payDateField.hidden = cashWhenInput.value !== "LATER";
+    setFieldError(payDateInput, payDateError, null);
+    if (payDateField.hidden) return;
+    const today = toIso(new Date());
+    payDateInput.min = today;
+    // Start from the credit period if one was typed, otherwise tomorrow.
+    const days = creditDays();
+    payDateInput.value = toIso(addDays(new Date(), days === null || Number.isNaN(days) ? 1 : days));
+});
+
+payDateInput.addEventListener("input", () => setFieldError(payDateInput, payDateError, null));
 
 form.addEventListener("input", () => {
     formMessage.hidden = true;
@@ -573,7 +641,7 @@ form.addEventListener("submit", async (event: SubmitEvent) => {
         await addExpense(expense);
         resetForm();
         showMessage(`${expense.name} was added`, false);
-        nameInput.focus();
+        billTypeInput.focus();
         viewDate = new Date();
         updatePeriodBar();
         await reload();
@@ -776,6 +844,11 @@ function billTypeCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
     line.appendChild(element("span", "row_arrow", "›"));
     line.appendChild(element("span", "item_name", expense.name));
     const progress = checkProgress(expense);
+    if (expense.cash_pay_date) {
+        line.appendChild(expense.cash_paid_date
+            ? element("span", "pill pill_done", "Cash paid")
+            : element("span", "pill pill_todo", "Cash to pay"));
+    }
     if (progress) line.appendChild(element("span", `pill pill_${progress.level}`, progress.text));
     cell.appendChild(line);
 }
@@ -790,7 +863,8 @@ function expenseCells(row: HTMLTableRowElement, expense: ExpenseRow): void {
     priceCell.className = "num";
     priceCell.textContent = formatMoney(new Decimal(expense.price));
 
-    textCell(row, expense.due_date ? formatIsoDay(expense.due_date) : null, "check_date");
+    const dueOrPay = expense.cash_pay_date ?? expense.due_date;
+    textCell(row, dueOrPay ? formatIsoDay(dueOrPay) : null, "check_date");
 }
 
 /* ---------- the expanded details of an expense ---------- */
@@ -807,6 +881,10 @@ function buildDetails(expense: ExpenseRow, onChange: () => Promise<void>): HTMLE
 
     const list = element("div", "detail_list");
     detailItem(list, "Paid by", expense.payment_method === "CHECK" ? "Check" : "Cash");
+    if (expense.cash_pay_date) {
+        detailItem(list, "Pay on", formatIsoDay(expense.cash_pay_date));
+        detailItem(list, "Paid on", expense.cash_paid_date ? formatIsoDay(expense.cash_paid_date) : "Not paid yet");
+    }
     detailItem(list, "Company", expense.company);
     detailItem(list, "Credit period", expense.credit_period_days === null ? null : `${expense.credit_period_days} day${expense.credit_period_days === 1 ? "" : "s"}`);
     detailItem(list, "Recorded", `${formatIsoDay(expense.exp_date)}, ${expense.exp_time}${expense.added_by ? ` by ${expense.added_by}` : ""}`);
@@ -1036,14 +1114,90 @@ function renderExpenseRows(body: HTMLTableSectionElement, expenses: ExpenseRow[]
     });
 }
 
+/* ---------- cash still owed ---------- */
+
+function owedSum(expenses: ExpenseRow[]): Decimal {
+    return expenses.filter((e) => e.cash_pay_date && !e.cash_paid_date)
+        .reduce((sum, e) => sum.plus(new Decimal(e.price)), new Decimal(0));
+}
+
+/** Says how much of a period's total has not actually been paid yet. */
+function renderOwedNote(note: HTMLElement, expenses: ExpenseRow[]): void {
+    const owed = owedSum(expenses);
+    note.hidden = owed.isZero();
+    note.textContent = `The total includes ${formatMoney(owed)} in cash not paid yet.`;
+}
+
+function renderOwed(expenses: ExpenseRow[]): void {
+    owedCard.hidden = expenses.length === 0;
+    owedMessage.hidden = true;
+    owedTotal.textContent = `${formatMoney(owedSum(expenses))} owed`;
+    owedBody.innerHTML = "";
+
+    const today = toIso(new Date());
+    for (const expense of expenses) {
+        const row = owedBody.insertRow();
+        const due = expense.cash_pay_date ?? today;
+        const dueCell = textCell(row, formatIsoDay(due), "check_date");
+        if (due <= today) dueCell.append(" ", element("span", "pill pill_todo", due < today ? "Overdue" : "Today"));
+        textCell(row, expense.name);
+        textCell(row, expense.company);
+        textCell(row, expense.invoice_number);
+        textCell(row, formatMoney(new Decimal(expense.price)), "num");
+
+        const actions = row.insertCell();
+        actions.className = "check_actions";
+
+        const showButtons = (): void => {
+            const pay = smallButton("Mark paid", true);
+            const move = smallButton("Move day");
+            pay.addEventListener("click", () => edit("pay"));
+            move.addEventListener("click", () => edit("move"));
+            actions.replaceChildren(pay, move);
+        };
+
+        const edit = (mode: "pay" | "move"): void => {
+            const input = inlineInput("date", mode === "pay" ? today : due);
+            if (mode === "pay") {
+                input.min = expense.exp_date;
+                input.max = today;
+            } else {
+                input.min = today;
+            }
+            input.setAttribute("aria-label", mode === "pay" ? "Day it was paid" : "New pay day");
+            const save = smallButton(mode === "pay" ? "Save payment" : "Save day", true);
+            const cancel = smallButton("Cancel");
+            cancel.addEventListener("click", showButtons);
+            save.addEventListener("click", async () => {
+                owedMessage.hidden = true;
+                save.disabled = true;
+                try {
+                    if (mode === "pay") await payCashExpense(expense.exp_id, input.value);
+                    else await rescheduleCashExpense(expense.exp_id, input.value);
+                    await reload();
+                } catch (err) {
+                    save.disabled = false;
+                    owedMessage.textContent = String(err);
+                    owedMessage.hidden = false;
+                }
+            });
+            actions.replaceChildren(input, save, cancel);
+            input.focus();
+        };
+
+        showButtons();
+    }
+}
+
 /* ---------- the day ---------- */
 
 async function loadDay(): Promise<void> {
     const thisRequest = ++requestCounter;
     try {
-        const day = await listExpenses(toIso(viewDate));
+        const [day, owed] = await Promise.all([listExpenses(toIso(viewDate)), listUnpaidCash()]);
         if (thisRequest !== requestCounter) return;
         renderDay(day);
+        renderOwed(owed);
     } catch (err) {
         if (thisRequest === requestCounter) showPageError(String(err));
     }
@@ -1055,6 +1209,7 @@ function renderDay(day: ExpensesDay): void {
     emptyMessage.hidden = day.expenses.length > 0;
     expensesHint.hidden = day.expenses.length === 0;
 
+    renderOwedNote(dayOwed, day.expenses);
     disarmDelete();
     renderExpenseRows(expensesBody, day.expenses, isToday(viewDate));
 }
@@ -1077,6 +1232,7 @@ function renderMonth(month: ExpensesMonth): void {
     monthCount.textContent = plural(month.expenses.length);
     monthEmpty.hidden = month.expenses.length > 0;
 
+    renderOwedNote(monthOwed, month.expenses);
     renderExpenseRows(monthBody, month.expenses, false);
 }
 
