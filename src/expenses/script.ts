@@ -33,6 +33,8 @@ interface ExpenseCheck {
     check_number: string | null,
     issued_date: string | null,
     check_due_date: string | null,
+    /** The day the written check was issued to the company; `null` while not issued. */
+    handed_over_date: string | null,
 }
 
 interface ExpenseRow {
@@ -82,10 +84,10 @@ interface AllocRow {
     date: HTMLInputElement,
 }
 
-/** The check being edited inline in an expanded expense: marking it written, or moving its day. */
+/** The check being edited inline in an expanded expense: marking it written or issued, or moving its day. */
 interface CheckEdit {
     checkId: number,
-    mode: "issue" | "move",
+    mode: "issue" | "move" | "handover",
 }
 
 type View = "day" | "month";
@@ -220,6 +222,10 @@ function deleteExpense(expId: number): Promise<void> {
 
 function issueExpenseCheck(checkId: number, checkNumber: string, issuedDate: string, checkDueDate: string | null): Promise<void> {
     return invoke("issue_expense_check", { checkId: checkId, checkNumber: checkNumber, issuedDate: issuedDate, checkDueDate: checkDueDate });
+}
+
+function handOverExpenseCheck(checkId: number, handedOverDate: string): Promise<void> {
+    return invoke("hand_over_expense_check", { checkId: checkId, handedOverDate: handedOverDate });
 }
 
 function rescheduleExpenseCheck(checkId: number, plannedDate: string): Promise<void> {
@@ -844,7 +850,10 @@ function checkProgress(expense: ExpenseRow): { text: string, level: "todo" | "pa
     if (written === total && unallocated(expense).gt(0)) return { text: `${written} written`, level: "partial" };
     if (written === 0) return { text: total > 1 ? `${total} checks to write` : "Check to write", level: "todo" };
     if (written < total) return { text: `${written} of ${total} checks written`, level: "partial" };
-    return { text: total > 1 ? "All checks written" : "Check written", level: "done" };
+    const issued = expense.checks.filter((c) => c.handed_over_date !== null).length;
+    if (issued === total) return { text: total > 1 ? "All checks issued" : "Check issued", level: "done" };
+    if (issued > 0) return { text: `${issued} of ${total} checks issued`, level: "partial" };
+    return { text: total > 1 ? "All checks written" : "Check written", level: "partial" };
 }
 
 /** How much of a check expense has no check yet. */
@@ -924,8 +933,9 @@ function buildDetails(expense: ExpenseRow, onChange: () => Promise<void>): HTMLE
 }
 
 function statusPill(check: ExpenseCheck): HTMLElement {
+    if (check.handed_over_date) return element("span", "pill pill_done", "Issued");
     return check.status === "ISSUED"
-        ? element("span", "pill pill_done", "Written")
+        ? element("span", "pill pill_partial", "Written")
         : element("span", "pill pill_todo", "To write");
 }
 
@@ -991,7 +1001,7 @@ function addCheckControl(expense: ExpenseRow, onChange: () => Promise<void>): HT
     return box;
 }
 
-/** The table of an expense's checks, with "Mark written" and "Move day" for the ones not written yet. */
+/** The table of an expense's checks, with "Mark written" / "Move day" before writing and "Mark issued" after. */
 function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Promise<void>): void {
     box.innerHTML = "";
 
@@ -1014,7 +1024,7 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
     const wrap = element("div", "checks_scroll");
     const table = element("table", "checks_table");
     const headRow = table.createTHead().insertRow();
-    ["Amount", "Status", "Write on", "Check no.", "Written on", "Check due", ""].forEach((title, index) => {
+    ["Amount", "Status", "Write on", "Check no.", "Written on", "Check due", "Issued on", ""].forEach((title, index) => {
         const th = element("th", index === 0 ? "num" : "", title);
         headRow.appendChild(th);
     });
@@ -1061,6 +1071,18 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
             textCell(row, check.check_due_date ? formatIsoDay(check.check_due_date) : null, "check_date");
         }
 
+        // "Issued on": a date box while marking it issued
+        let handOverInput: HTMLInputElement | null = null;
+        if (editing === "handover") {
+            handOverInput = inlineInput("date", toIso(new Date()));
+            handOverInput.min = check.issued_date ?? "";
+            handOverInput.max = toIso(new Date());
+            handOverInput.setAttribute("aria-label", "Day it was issued");
+            row.insertCell().appendChild(handOverInput);
+        } else {
+            textCell(row, check.handed_over_date ? formatIsoDay(check.handed_over_date) : null, "check_date");
+        }
+
         const actions = row.insertCell();
         actions.className = "check_actions";
         const rerender = (): void => renderChecks(box, expense, onChange);
@@ -1069,7 +1091,17 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
             message.hidden = false;
         };
 
-        if (check.status === "ISSUED") continue;
+        if (check.handed_over_date) continue;   // issued: nothing left to do
+
+        if (editing === null && check.status === "ISSUED") {
+            const handOverButton = smallButton("Mark issued", true);
+            handOverButton.addEventListener("click", () => {
+                checkEdit = { checkId: check.check_id, mode: "handover" };
+                rerender();
+            });
+            actions.append(handOverButton);
+            continue;
+        }
 
         if (editing === null) {
             const markButton = smallButton("Mark written", true);
@@ -1104,6 +1136,14 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
                     if (dueInput.value && dueInput.value < writtenInput.value) { dueInput.classList.add("invalid"); return fail("The check due date cannot be before the day it was written"); }
                     saveButton.disabled = true;
                     await issueExpenseCheck(check.check_id, number, writtenInput.value, dueInput.value || null);
+                } else if (editing === "handover" && handOverInput) {
+                    const day = handOverInput.value;
+                    if (!day || day > toIso(new Date()) || (check.issued_date && day < check.issued_date)) {
+                        handOverInput.classList.add("invalid");
+                        return fail("Pick a day from when the check was written up to today");
+                    }
+                    saveButton.disabled = true;
+                    await handOverExpenseCheck(check.check_id, day);
                 } else if (editing === "move" && moveInput) {
                     if (!moveInput.value || moveInput.value < toIso(new Date())) { moveInput.classList.add("invalid"); return fail("Pick today or a later day"); }
                     saveButton.disabled = true;
@@ -1126,7 +1166,7 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
                 cancelButton.click();
             }
         });
-        (numberInput ?? moveInput)?.focus();
+        (numberInput ?? moveInput ?? handOverInput)?.focus();
     }
 
     wrap.appendChild(table);

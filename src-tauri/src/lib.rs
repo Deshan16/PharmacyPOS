@@ -47,7 +47,6 @@ pub fn run() {
                 Ok(n) => println!("Deactivated {n} batches"),
                 Err(e) => eprintln!("Deactivate Failed {:?}", e)
             }
-
             app.manage(session::Session(std::sync::Mutex::new(None)));
             app.manage(pool);
             Ok(())
@@ -77,6 +76,7 @@ pub fn run() {
             expenses::list_expenses_month,
             expenses::delete_expense,
             expenses::issue_expense_check,
+            expenses::hand_over_expense_check,
             expenses::reschedule_expense_check,
             expenses::get_expense_settings,
             expenses::update_daily_check_limit,

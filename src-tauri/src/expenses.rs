@@ -80,6 +80,8 @@ pub struct ExpenseCheck {
     pub check_number: Option<String>,
     pub issued_date: Option<NaiveDate>,
     pub check_due_date: Option<NaiveDate>,
+    /// The day the written check was issued to the company. `None`: not issued yet.
+    pub handed_over_date: Option<NaiveDate>,
 }
 
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -170,6 +172,18 @@ pub async fn issue_expense_check(
 ) -> Result<(), AppErrors> {
     require_admin(&session)?;
     issue_check(pool.inner(), Local::now().date_naive(), check_id, &check_number, issued_date, check_due_date).await
+}
+
+/// Marks a written check as issued (handed to the company).
+#[tauri::command]
+pub async fn hand_over_expense_check(
+    pool: State<'_, MySqlPool>,
+    session: State<'_, Session>,
+    check_id: i32,
+    handed_over_date: NaiveDate,
+) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    hand_over_check(pool.inner(), Local::now().date_naive(), check_id, handed_over_date).await
 }
 
 /// Moves an allocated check to another day it is meant to be written.
@@ -497,6 +511,53 @@ pub async fn issue_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, chec
     Ok(())
 }
 
+/// Only a written check that has not been issued yet can be issued, on a day from
+/// the day it was written up to today.
+fn validate_hand_over(
+    today: NaiveDate,
+    status: &str,
+    written_date: Option<NaiveDate>,
+    already: Option<NaiveDate>,
+    handed_over_date: NaiveDate,
+) -> Result<(), AppErrors> {
+    let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
+    if status != ISSUED {
+        return Err(invalid("Mark the check as written before issuing it"));
+    }
+    if already.is_some() {
+        return Err(invalid("That check is already marked as issued"));
+    }
+    if handed_over_date > today {
+        return Err(invalid("The day a check was issued cannot be in the future"));
+    }
+    if written_date.is_some_and(|written| handed_over_date < written) {
+        return Err(invalid("A check cannot be issued before the day it was written"));
+    }
+    Ok(())
+}
+
+/// Records the day a written check was issued. The daily limit is not involved.
+pub async fn hand_over_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, handed_over_date: NaiveDate) -> Result<(), AppErrors> {
+    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+    let (status, written_date, already) = sqlx::query_as::<_, (String, Option<NaiveDate>, Option<NaiveDate>)>(
+            "SELECT status, issued_date, handed_over_date FROM Expense_Checks WHERE check_id = ? FOR UPDATE;")
+        .bind(check_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?
+        .ok_or_else(|| AppErrors::InvalidInput("That check no longer exists".to_string()))?;
+    validate_hand_over(today, &status, written_date, already, handed_over_date)?;
+
+    sqlx::query("UPDATE Expense_Checks SET handed_over_date = ? WHERE check_id = ?;")
+        .bind(handed_over_date)
+        .bind(check_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+
+    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))
+}
+
 /// Moves an allocated check to another planned day, if that day still has room under the limit.
 pub async fn move_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, planned_date: NaiveDate) -> Result<(), AppErrors> {
     if planned_date < today {
@@ -540,7 +601,7 @@ macro_rules! expense_select {
 async fn attach_checks(pool: &MySqlPool, expenses: &mut [ExpenseRow], start: NaiveDate, end: NaiveDate) -> Result<(), AppErrors> {
     let checks = sqlx::query_as::<_, ExpenseCheck>("
             SELECT c.check_id, c.exp_id, c.amount, c.planned_date, c.status,
-                   c.check_number, c.issued_date, c.check_due_date
+                   c.check_number, c.issued_date, c.check_due_date, c.handed_over_date
             FROM Expense_Checks c
             JOIN Expens e ON e.exp_id = c.exp_id
             WHERE e.exp_date >= ? AND e.exp_date < ?
@@ -879,6 +940,18 @@ mod tests {
     fn the_limit_message_names_the_day_and_the_numbers() {
         let AppErrors::InvalidInput(text) = limit_error(date(2026, 12, 18), money(130_000_00), money(40_000_00), money(160_000_00)) else { panic!("wrong error") };
         assert_eq!(text, "Daily check limit exceeded for 18 Dec 2026. Already counted that day: Rs. 130000.00; this adds Rs. 40000.00; limit: Rs. 160000.00.");
+    }
+
+    #[test]
+    fn only_a_written_check_can_be_issued_once_on_a_sensible_day() {
+        let written = Some(date(2026, 12, 14));
+        let run = |status, already, day| validate_hand_over(today(), status, written, already, day);
+        assert!(run(ISSUED, None, date(2026, 12, 14)).is_ok());
+        assert!(run(ISSUED, None, today()).is_ok());
+        assert!(run("ALLOCATED", None, today()).is_err());
+        assert!(run(ISSUED, written, today()).is_err());
+        assert!(run(ISSUED, None, date(2026, 12, 13)).is_err());
+        assert!(run(ISSUED, None, date(2026, 12, 17)).is_err());
     }
 
     #[test]
