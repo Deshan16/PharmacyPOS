@@ -112,6 +112,18 @@ const owedTotal = mustGet<HTMLElement>("#owed_total");
 const owedMessage = mustGet<HTMLParagraphElement>("#owed_msg");
 const dayOwed = mustGet<HTMLElement>("#day_owed");
 const monthOwed = mustGet<HTMLElement>("#month_owed");
+const unallocCard = mustGet<HTMLElement>("#unalloc_card");
+const unallocBody = mustGet<HTMLTableSectionElement>("#unalloc_body");
+const unallocTotal = mustGet<HTMLElement>("#unalloc_total");
+const rowMenu = mustGet<HTMLDivElement>("#row_menu");
+const menuEdit = mustGet<HTMLButtonElement>("#menu_edit");
+const menuRemove = mustGet<HTMLButtonElement>("#menu_remove");
+const amountDialog = mustGet<HTMLDialogElement>("#amount_dialog");
+const amountForm = mustGet<HTMLFormElement>("#amount_form");
+const amountHint = mustGet<HTMLElement>("#amount_hint");
+const newAmountInput = mustGet<HTMLInputElement>("#new_amount");
+const amountMessage = mustGet<HTMLParagraphElement>("#amount_msg");
+const amountCancel = mustGet<HTMLButtonElement>("#amount_cancel");
 const companyInput = mustGet<HTMLInputElement>("#exp_company");
 const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
 const priceInput = mustGet<HTMLInputElement>("#exp_price");
@@ -179,8 +191,6 @@ let viewDate = new Date();
 let requestCounter = 0;
 let saving = false;
 let savingLimit = false;
-let armedButton: HTMLButtonElement | null = null;
-let armedTimer = 0;
 let dailyCheckLimit = new Decimal("160000.00");
 
 /** The rows of the check allocation in the add-expense form. */
@@ -226,6 +236,18 @@ function payCashExpense(expId: number, paidDate: string): Promise<void> {
 
 function rescheduleCashExpense(expId: number, payDate: string): Promise<void> {
     return invoke("reschedule_cash_expense", { expId: expId, payDate: payDate });
+}
+
+function listUnallocatedChecks(): Promise<ExpenseRow[]> {
+    return invoke<ExpenseRow[]>("list_unallocated_checks");
+}
+
+function addExpenseCheck(expId: number, amount: string, plannedDate: string): Promise<void> {
+    return invoke("add_expense_check", { expId: expId, amount: amount, plannedDate: plannedDate });
+}
+
+function editExpenseAmount(expId: number, amount: string): Promise<void> {
+    return invoke("edit_expense_amount", { expId: expId, amount: amount });
 }
 
 function getExpenseSettings(): Promise<ExpenseSettings> {
@@ -403,7 +425,6 @@ function addAllocRow(amount: string, date: string): void {
 
     amountInput.addEventListener("input", () => {
         filterAmount(amountInput);
-        amountInput.dataset.touched = "yes";
         amountInput.classList.remove("invalid");
         allocError.hidden = true;
         updateAllocSummary();
@@ -415,22 +436,12 @@ function addAllocRow(amount: string, date: string): void {
     removeButton.addEventListener("click", () => {
         allocRows.splice(allocRows.indexOf(row), 1);
         root.remove();
-        updateAllocRemoveButtons();
+        addAllocButton.hidden = false;
         updateAllocSummary();
     });
 
     addAllocButton.hidden = allocRows.length >= CHECKS_MAX;
-    updateAllocRemoveButtons();
     updateAllocSummary();
-}
-
-/** The only check of an expense cannot be removed. */
-function updateAllocRemoveButtons(): void {
-    allocRows.forEach((row) => {
-        const button = row.root.querySelector<HTMLButtonElement>(".alloc_remove");
-        if (button) button.hidden = allocRows.length === 1;
-    });
-    addAllocButton.hidden = allocRows.length >= CHECKS_MAX;
 }
 
 function clearAllocRows(): void {
@@ -439,17 +450,15 @@ function clearAllocRows(): void {
     allocError.hidden = true;
 }
 
-/** A sensible first line for the next check: what is still unallocated, one day after the last check. */
+/** A new line for the next check, one day after the last one. The amount is left for the admin. */
 function addNextAllocRow(): void {
-    const price = parseDecimal(priceInput.value);
-    const left = price === null ? null : price.minus(allocatedTotal());
     const last = allocRows[allocRows.length - 1];
     let day = toIso(new Date());
     if (last?.date.value) {
         const [year, month, dayOfMonth] = last.date.value.split("-").map(Number);
         day = toIso(addDays(new Date(year, month - 1, dayOfMonth), 1));
     }
-    addAllocRow(left !== null && left.gt(0) ? left.toFixed(2) : "", day);
+    addAllocRow("", day);
     allocRows[allocRows.length - 1].amount.focus();
 }
 
@@ -485,6 +494,12 @@ function validateForm(): NewExpense | null {
     if (paymentMethod === "CHECK") {
         const today = toIso(new Date());
         for (const row of allocRows) {
+            // A line with no amount means "allocate later".
+            if (row.amount.value.trim() === "") {
+                row.amount.classList.remove("invalid");
+                row.date.classList.remove("invalid");
+                continue;
+            }
             const amount = parseDecimal(row.amount.value);
             const amountBad = amount === null || amount.lte(0) || amount.decimalPlaces() > 2;
             const dateBad = !row.date.value || row.date.value < today;
@@ -494,10 +509,9 @@ function validateForm(): NewExpense | null {
             if (dateBad && !firstBadAllocInput) firstBadAllocInput = row.date;
             if (!amountBad && !dateBad && amount !== null) checks.push({ amount: amount.toFixed(2), planned_date: row.date.value });
         }
-        if (allocRows.length === 0) allocProblem = "Add at least one check";
-        else if (firstBadAllocInput) allocProblem = "Each check needs an amount and a day that is today or later";
-        else if (price !== null && !priceProblem && !allocatedTotal().eq(price)) {
-            allocProblem = `The checks must add up to ${formatMoney(price)} (now ${formatMoney(allocatedTotal())})`;
+        if (firstBadAllocInput) allocProblem = "Each check needs an amount and a day that is today or later";
+        else if (price !== null && !priceProblem && allocatedTotal().gt(price)) {
+            allocProblem = `The checks add up to more than ${formatMoney(price)} (now ${formatMoney(allocatedTotal())})`;
         }
     }
 
@@ -587,8 +601,7 @@ paymentMethodInput.addEventListener("change", () => {
     cashFields.hidden = isCheck;
     allocError.hidden = true;
     if (isCheck && allocRows.length === 0) {
-        const price = parseDecimal(priceInput.value);
-        addAllocRow(price !== null && price.gt(0) ? price.toFixed(2) : "", toIso(new Date()));
+        addAllocRow("", toIso(new Date()));
     }
 });
 
@@ -620,11 +633,6 @@ form.addEventListener("input", () => {
 
 priceInput.addEventListener("input", () => {
     filterAmount(priceInput);
-    // With a single check that the user has not edited, keep it equal to the amount.
-    if (allocRows.length === 1 && allocRows[0].amount.dataset.touched !== "yes") {
-        const price = parseDecimal(priceInput.value);
-        allocRows[0].amount.value = price !== null && price.gt(0) ? price.toFixed(2) : "";
-    }
     updateAllocSummary();
 });
 
@@ -832,9 +840,17 @@ function checkProgress(expense: ExpenseRow): { text: string, level: "todo" | "pa
     if (expense.payment_method !== "CHECK") return null;
     const total = expense.checks.length;
     const written = expense.checks.filter((c) => c.status === "ISSUED").length;
-    if (total === 0 || written === 0) return { text: total > 1 ? `${total} checks to write` : "Check to write", level: "todo" };
+    if (total === 0) return null;
+    if (written === total && unallocated(expense).gt(0)) return { text: `${written} written`, level: "partial" };
+    if (written === 0) return { text: total > 1 ? `${total} checks to write` : "Check to write", level: "todo" };
     if (written < total) return { text: `${written} of ${total} checks written`, level: "partial" };
     return { text: total > 1 ? "All checks written" : "Check written", level: "done" };
+}
+
+/** How much of a check expense has no check yet. */
+function unallocated(expense: ExpenseRow): Decimal {
+    if (expense.payment_method !== "CHECK") return new Decimal(0);
+    return expense.checks.reduce((left, c) => left.minus(new Decimal(c.amount)), new Decimal(expense.price));
 }
 
 /** The "Bill type" cell: an arrow that shows the row opens, the name, and the check progress. */
@@ -850,6 +866,8 @@ function billTypeCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
             : element("span", "pill pill_todo", "Cash to pay"));
     }
     if (progress) line.appendChild(element("span", `pill pill_${progress.level}`, progress.text));
+    const left = unallocated(expense);
+    if (left.gt(0)) line.appendChild(element("span", "pill pill_todo", `${formatMoney(left)} to allocate`));
     cell.appendChild(line);
 }
 
@@ -924,6 +942,55 @@ function inlineInput(type: "text" | "date", value: string): HTMLInputElement {
     return input;
 }
 
+/** An "+ Add check" button that turns into amount + day boxes. */
+function addCheckControl(expense: ExpenseRow, onChange: () => Promise<void>): HTMLElement {
+    const box = element("div", "add_check_form");
+    const showButton = (): void => {
+        const open = smallButton("+ Add check", true);
+        open.addEventListener("click", showForm);
+        box.replaceChildren(open);
+    };
+    const showForm = (): void => {
+        const amount = inlineInput("text", "");
+        amount.inputMode = "decimal";
+        amount.placeholder = `Up to ${unallocated(expense).toFixed(2)}`;
+        amount.setAttribute("aria-label", "Check amount");
+        amount.addEventListener("input", () => filterAmount(amount));
+        const day = inlineInput("date", toIso(new Date()));
+        day.min = toIso(new Date());
+        day.setAttribute("aria-label", "Day to write it");
+        const save = smallButton("Save check", true);
+        const cancel = smallButton("Cancel");
+        const message = element("p", "form_msg error");
+        message.hidden = true;
+        const submit = async (): Promise<void> => {
+            if (save.disabled) return;
+            message.hidden = true;
+            save.disabled = true;
+            try {
+                await addExpenseCheck(expense.exp_id, amount.value, day.value);
+                await onChange();
+            } catch (err) {
+                save.disabled = false;
+                message.textContent = String(err);
+                message.hidden = false;
+            }
+        };
+        save.addEventListener("click", () => void submit());
+        cancel.addEventListener("click", showButton);
+        for (const input of [amount, day]) {
+            input.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") void submit();
+                else if (event.key === "Escape") showButton();
+            });
+        }
+        box.replaceChildren(amount, day, save, cancel, message);
+        amount.focus();
+    };
+    showButton();
+    return box;
+}
+
 /** The table of an expense's checks, with "Mark written" and "Move day" for the ones not written yet. */
 function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Promise<void>): void {
     box.innerHTML = "";
@@ -934,9 +1001,10 @@ function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Pro
     head.appendChild(element("span", "detail_label", "Checks"));
     head.appendChild(element("small", "check_limit_hint", `${formatMoney(written)} of ${formatMoney(new Decimal(expense.price))} written`));
     box.appendChild(head);
+    if (unallocated(expense).gt(0)) box.appendChild(addCheckControl(expense, onChange));
 
     if (expense.checks.length === 0) {
-        box.appendChild(element("p", "check_limit_hint", "No checks are recorded for this expense."));
+        box.appendChild(element("p", "check_limit_hint", "No checks allocated yet."));
         return;
     }
 
@@ -1079,9 +1147,10 @@ function setExpanded(row: HTMLTableRowElement, detail: HTMLTableRowElement, expI
  * Fills a table body. Each expense is a clickable row followed by a hidden details row that opens
  * under it and lists the checks.
  */
-function renderExpenseRows(body: HTMLTableSectionElement, expenses: ExpenseRow[], withDelete: boolean): void {
+function renderExpenseRows(body: HTMLTableSectionElement, expenses: ExpenseRow[], withMenu: boolean): void {
+    closeMenu();
     body.innerHTML = "";
-    const columns = withDelete ? 6 : 5;
+    const columns = withMenu ? 6 : 5;
 
     expenses.forEach((expense) => {
         const row = body.insertRow();
@@ -1089,10 +1158,7 @@ function renderExpenseRows(body: HTMLTableSectionElement, expenses: ExpenseRow[]
         row.tabIndex = 0;
         row.setAttribute("role", "button");
         expenseCells(row, expense);
-        if (withDelete) {
-            const actionCell = row.insertCell();
-            actionCell.appendChild(deleteButton(expense.exp_id));
-        }
+        if (withMenu) row.insertCell().appendChild(menuButton(expense));
 
         const detail = body.insertRow();
         detail.className = "detail_row";
@@ -1189,15 +1255,35 @@ function renderOwed(expenses: ExpenseRow[]): void {
     }
 }
 
+/* ---------- check expenses with money still to allocate ---------- */
+
+function renderUnallocated(expenses: ExpenseRow[]): void {
+    unallocCard.hidden = expenses.length === 0;
+    unallocTotal.textContent = `${formatMoney(expenses.reduce((sum, e) => sum.plus(unallocated(e)), new Decimal(0)))} left`;
+    unallocBody.innerHTML = "";
+    for (const expense of expenses) {
+        const row = unallocBody.insertRow();
+        textCell(row, formatIsoDay(expense.exp_date), "check_date");
+        textCell(row, expense.name);
+        textCell(row, expense.company);
+        textCell(row, formatMoney(new Decimal(expense.price)), "num");
+        textCell(row, formatMoney(unallocated(expense)), "num");
+        const actions = row.insertCell();
+        actions.className = "check_actions";
+        actions.appendChild(addCheckControl(expense, reload));
+    }
+}
+
 /* ---------- the day ---------- */
 
 async function loadDay(): Promise<void> {
     const thisRequest = ++requestCounter;
     try {
-        const [day, owed] = await Promise.all([listExpenses(toIso(viewDate)), listUnpaidCash()]);
+        const [day, owed, toAllocate] = await Promise.all([listExpenses(toIso(viewDate)), listUnpaidCash(), listUnallocatedChecks()]);
         if (thisRequest !== requestCounter) return;
         renderDay(day);
         renderOwed(owed);
+        renderUnallocated(toAllocate);
     } catch (err) {
         if (thisRequest === requestCounter) showPageError(String(err));
     }
@@ -1210,8 +1296,7 @@ function renderDay(day: ExpensesDay): void {
     expensesHint.hidden = day.expenses.length === 0;
 
     renderOwedNote(dayOwed, day.expenses);
-    disarmDelete();
-    renderExpenseRows(expensesBody, day.expenses, isToday(viewDate));
+    renderExpenseRows(expensesBody, day.expenses, true);
 }
 
 /* ---------- the month ---------- */
@@ -1236,45 +1321,104 @@ function renderMonth(month: ExpensesMonth): void {
     renderExpenseRows(monthBody, month.expenses, false);
 }
 
-/* ---------- removing a mistake: click once to arm, click again to remove ---------- */
+/* ---------- the three-dot menu of an expense: edit amount, remove ---------- */
 
-function disarmDelete(): void {
-    window.clearTimeout(armedTimer);
-    if (armedButton) {
-        armedButton.classList.remove("confirm");
-        armedButton.textContent = "✕";
-    }
-    armedButton = null;
+let menuExpense: ExpenseRow | null = null;
+let menuOpener: HTMLButtonElement | null = null;
+
+function closeMenu(): void {
+    rowMenu.hidden = true;
+    menuOpener?.setAttribute("aria-expanded", "false");
+    menuExpense = null;
+    menuOpener = null;
 }
 
-function deleteButton(expId: number): HTMLButtonElement {
-    const button = document.createElement("button");
+function menuButton(expense: ExpenseRow): HTMLButtonElement {
+    const button = element("button", "delete_btn menu_btn", "⋮");
     button.type = "button";
-    button.className = "delete_btn";
-    button.textContent = "✕";
-    button.setAttribute("aria-label", "Remove expense");
-
-    button.addEventListener("click", async () => {
-        if (armedButton !== button) {
-            disarmDelete();
-            armedButton = button;
-            button.classList.add("confirm");
-            button.textContent = "Remove?";
-            armedTimer = window.setTimeout(disarmDelete, 4000);
-            return;
-        }
-
-        disarmDelete();
-        try {
-            await deleteExpense(expId);
-            expandedIds.delete(expId);
-            await loadDay();
-        } catch (err) {
-            showPageError(String(err));
-        }
+    button.setAttribute("aria-label", "Expense actions");
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => {
+        const wasOpen = menuOpener === button;
+        closeMenu();
+        if (wasOpen) return;
+        menuExpense = expense;
+        menuOpener = button;
+        button.setAttribute("aria-expanded", "true");
+        // only today's expenses can be removed
+        const removable = expense.exp_date === toIso(new Date());
+        menuRemove.disabled = !removable;
+        menuRemove.title = removable ? "" : "Only today's expenses can be removed";
+        menuRemove.textContent = "Remove";
+        rowMenu.hidden = false;
+        // open to the right of the dots, or to their left when there is no room
+        const at = button.getBoundingClientRect();
+        const left = at.right + rowMenu.offsetWidth + 6 <= window.innerWidth ? at.right + 4 : at.left - rowMenu.offsetWidth - 4;
+        rowMenu.style.left = `${left}px`;
+        rowMenu.style.top = `${Math.min(at.top, window.innerHeight - rowMenu.offsetHeight - 8)}px`;
+        menuEdit.focus();
     });
     return button;
 }
+
+menuRemove.addEventListener("click", async () => {
+    if (!menuExpense) return;
+    if (menuRemove.textContent === "Remove") {        // first click only asks
+        menuRemove.textContent = "Click again to remove";
+        return;
+    }
+    const expId = menuExpense.exp_id;
+    closeMenu();
+    try {
+        await deleteExpense(expId);
+        expandedIds.delete(expId);
+        await reload();
+    } catch (err) {
+        showPageError(String(err));
+    }
+});
+
+let editingExpId = 0;
+
+menuEdit.addEventListener("click", () => {
+    if (!menuExpense) return;
+    editingExpId = menuExpense.exp_id;
+    amountHint.textContent = `${menuExpense.name}, recorded ${formatIsoDay(menuExpense.exp_date)}`;
+    newAmountInput.value = new Decimal(menuExpense.price).toFixed(2);
+    amountMessage.hidden = true;
+    closeMenu();
+    amountDialog.showModal();
+    newAmountInput.select();
+});
+
+newAmountInput.addEventListener("input", () => filterAmount(newAmountInput));
+amountCancel.addEventListener("click", () => amountDialog.close());
+amountForm.addEventListener("submit", async (event: SubmitEvent) => {
+    event.preventDefault();
+    amountMessage.hidden = true;
+    try {
+        await editExpenseAmount(editingExpId, newAmountInput.value);
+        amountDialog.close();
+        await reload();
+    } catch (err) {
+        amountMessage.textContent = String(err);
+        amountMessage.hidden = false;
+    }
+});
+
+document.addEventListener("click", (event) => {
+    const target = event.target as Node;
+    if (!rowMenu.contains(target) && !menuOpener?.contains(target)) closeMenu();
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || rowMenu.hidden) return;
+    const opener = menuOpener;
+    closeMenu();
+    opener?.focus();
+});
+window.addEventListener("resize", closeMenu);
+document.addEventListener("scroll", closeMenu, true);
 
 /* ---------- start ---------- */
 

@@ -212,3 +212,16 @@ td { vertical-align: top; }
 .cash_fields { display: flex; flex-direction: column; gap: 18px; }
 .owed_card { display: flex; flex-direction: column; gap: 10px; }
 .owed_note { margin: -10px 0 0; color: var(--expiring-edge); font-size: 12px; }
+
+/* ---------- three-dot row menu ---------- */
+.row_menu { position: fixed; z-index: 20; display: flex; flex-direction: column; min-width: 150px; padding: 4px; background: #181b26; border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-card); }
+.row_menu[hidden] { display: none; }
+.row_menu button { padding: 9px 12px; text-align: left; background: none; border: none; border-radius: 7px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.row_menu button:hover:not(:disabled), .row_menu button:focus-visible { background: rgba(124,131,255,0.15); }
+.row_menu #menu_remove { color: #ff7587; }
+.row_menu button:disabled { opacity: 0.4; cursor: default; }
+.menu_btn { font-size: 18px; line-height: 1; }
+.menu_btn:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+.add_check_form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.add_check_form .inline_input { width: 140px; }
+.add_check_form .form_msg { flex-basis: 100%; white-space: normal; }

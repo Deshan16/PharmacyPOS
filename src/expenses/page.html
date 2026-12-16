@@ -61,6 +61,21 @@
                 <p class="form_msg error" id="owed_msg" hidden></p>
             </section>
 
+            <section class="owed_card" id="unalloc_card" hidden>
+                <div class="checks_head">
+                    <h3 class="alloc_title">Checks still to allocate</h3>
+                    <small class="alloc_summary" id="unalloc_total"></small>
+                </div>
+                <div class="checks_scroll">
+                    <table class="checks_table">
+                        <thead>
+                            <tr><th>Recorded</th><th>Bill type</th><th>Company</th><th class="num">Total</th><th class="num">Left</th><th></th></tr>
+                        </thead>
+                        <tbody id="unalloc_body"></tbody>
+                    </table>
+                </div>
+            </section>
+
             <section class="check_limit_card">
                 <div class="check_limit_info">
                     <span class="stat_label">Daily check limit</span>
@@ -132,6 +147,29 @@
             </div>
         </section>
     </main>
+
+    <div class="row_menu" id="row_menu" role="menu" hidden>
+        <button type="button" role="menuitem" id="menu_edit">Edit amount</button>
+        <button type="button" role="menuitem" id="menu_remove">Remove</button>
+    </div>
+
+    <dialog class="expense_dialog" id="amount_dialog" aria-labelledby="amount_title">
+        <form class="expense_form" id="amount_form" novalidate autocomplete="off">
+            <h2 class="panel_title" id="amount_title">Edit amount</h2>
+            <p class="today_hint" id="amount_hint"></p>
+            <label class="field">
+                <span>Total amount</span>
+                <div class="amount_wrap">
+                    <input type="text" id="new_amount" inputmode="decimal">
+                </div>
+            </label>
+            <p class="form_msg error" id="amount_msg" hidden></p>
+            <div class="limit_actions">
+                <button type="submit" class="btn btn_primary">Save amount</button>
+                <button type="button" class="btn" id="amount_cancel">Cancel</button>
+            </div>
+        </form>
+    </dialog>
 
     <dialog class="expense_dialog" id="expense_dialog" aria-labelledby="expense_dialog_title">
         <form class="expense_form" id="expense_form" novalidate autocomplete="off">
@@ -208,7 +246,7 @@
 
             <div class="check_fields" id="check_fields" hidden>
                 <div class="alloc_head">
-                    <span class="alloc_title">Checks to write</span>
+                    <span class="alloc_title">Checks to write <em>(you can add more later)</em></span>
                     <small class="alloc_summary" id="alloc_summary"></small>
                 </div>
                 <div class="alloc_rows" id="alloc_rows"></div>

@@ -83,6 +83,9 @@ pub fn run() {
             expenses::list_unpaid_cash,
             expenses::pay_cash_expense,
             expenses::reschedule_cash_expense,
+            expenses::list_unallocated_checks,
+            expenses::add_expense_check,
+            expenses::edit_expense_amount,
             receipts::get_recent_receipts,
         ])
         .on_window_event(|window, event| {
