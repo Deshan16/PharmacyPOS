@@ -3,33 +3,53 @@ import { invoke } from "@tauri-apps/api/core";
 import { isAdmin, requireUser } from "../auth";
 import { inputFilter, mustGet } from "../utilities";
 
+/** One planned check of a new expense: how much, and the day it is meant to be written. */
+interface NewCheck {
+    amount: string,
+    planned_date: string,
+}
+
 interface NewExpense {
     name: string,
     price: string,
     note: string | null,
     payment_method: "CASH" | "CHECK",
-    check_issued_date: string | null,
-    check_due_date: string | null,
     company: string | null,
     invoice_number: string | null,
+    credit_period_days: number | null,
+    checks: NewCheck[],
+}
+
+interface ExpenseCheck {
+    check_id: number,
+    exp_id: number,
+    amount: string,
+    /** The day this check is meant to be written, `YYYY-MM-DD`. */
+    planned_date: string,
+    /** `ALLOCATED`: planned, not written yet. `ISSUED`: written. */
+    status: "ALLOCATED" | "ISSUED",
     check_number: string | null,
+    issued_date: string | null,
+    check_due_date: string | null,
 }
 
 interface ExpenseRow {
     exp_id: number,
+    /** The bill type. */
     name: string,
     price: string,
     note: string | null,
     exp_time: string,
     added_by: string | null,
     payment_method: "CASH" | "CHECK",
-    check_issued_date: string | null,
-    check_due_date: string | null,
     /** The day the expense was recorded, `YYYY-MM-DD`. */
     exp_date: string,
     company: string | null,
     invoice_number: string | null,
-    check_number: string | null,
+    credit_period_days: number | null,
+    /** The day the expense was recorded plus the credit period. */
+    due_date: string | null,
+    checks: ExpenseCheck[],
 }
 
 interface ExpensesDay {
@@ -49,6 +69,19 @@ interface ExpenseSettings {
     daily_check_limit: string,
 }
 
+/** One "amount + day to write it" row of the check allocation in the add-expense form. */
+interface AllocRow {
+    root: HTMLElement,
+    amount: HTMLInputElement,
+    date: HTMLInputElement,
+}
+
+/** The check being edited inline in an expanded expense: marking it written, or moving its day. */
+interface CheckEdit {
+    checkId: number,
+    mode: "issue" | "move",
+}
+
 type View = "day" | "month";
 
 const user = await requireUser();
@@ -62,14 +95,15 @@ const nameInput = mustGet<HTMLInputElement>("#exp_name");
 const companyInput = mustGet<HTMLInputElement>("#exp_company");
 const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
 const priceInput = mustGet<HTMLInputElement>("#exp_price");
+const creditInput = mustGet<HTMLInputElement>("#exp_credit");
+const creditHint = mustGet<HTMLElement>("#credit_hint");
+const creditError = mustGet<HTMLElement>("#err_credit");
 const paymentMethodInput = mustGet<HTMLSelectElement>("#exp_payment_method");
 const checkFields = mustGet<HTMLDivElement>("#check_fields");
-const checkNumberInput = mustGet<HTMLInputElement>("#check_number");
-const checkNumberError = mustGet<HTMLElement>("#err_check_number");
-const issuedDateInput = mustGet<HTMLInputElement>("#check_issued_date");
-const dueDateInput = mustGet<HTMLInputElement>("#check_due_date");
-const issuedDateError = mustGet<HTMLElement>("#err_issued_date");
-const dueDateError = mustGet<HTMLElement>("#err_due_date");
+const allocRowsBox = mustGet<HTMLDivElement>("#alloc_rows");
+const allocSummary = mustGet<HTMLElement>("#alloc_summary");
+const allocError = mustGet<HTMLElement>("#err_alloc");
+const addAllocButton = mustGet<HTMLButtonElement>("#add_alloc");
 const checkLimitHint = mustGet<HTMLElement>("#check_limit_hint");
 const noteInput = mustGet<HTMLTextAreaElement>("#exp_note");
 const noteCount = mustGet<HTMLElement>("#note_count");
@@ -103,15 +137,18 @@ const totalSpent = mustGet<HTMLElement>("#total_spent");
 const expenseCount = mustGet<HTMLElement>("#expense_count");
 const expensesBody = mustGet<HTMLTableSectionElement>("#expenses_body");
 const emptyMessage = mustGet<HTMLElement>("#expenses_empty");
+const expensesHint = mustGet<HTMLElement>("#expenses_hint");
 
 const monthTotal = mustGet<HTMLElement>("#month_total");
 const monthCount = mustGet<HTMLElement>("#month_count");
 const monthBody = mustGet<HTMLTableSectionElement>("#month_body");
 const monthEmpty = mustGet<HTMLElement>("#month_empty");
 
-const NAME_MAX = 400;
 const NOTE_MAX = 2000;
+const NAME_MAX = 400;
 const CHECK_NUMBER_MAX = 30;
+const CREDIT_PERIOD_MAX = 3650;
+const CHECKS_MAX = 50;
 const PRICE_MAX = new Decimal("99999999.99");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -125,6 +162,13 @@ let savingLimit = false;
 let armedButton: HTMLButtonElement | null = null;
 let armedTimer = 0;
 let dailyCheckLimit = new Decimal("160000.00");
+
+/** The rows of the check allocation in the add-expense form. */
+const allocRows: AllocRow[] = [];
+/** Expenses whose details are open. Kept across reloads so an edit does not collapse the row. */
+const expandedIds = new Set<number>();
+/** The check being edited inline right now (only one at a time). */
+let checkEdit: CheckEdit | null = null;
 
 /* ---------- backend ---------- */
 
@@ -142,6 +186,14 @@ function listExpensesMonth(date: string): Promise<ExpensesMonth> {
 
 function deleteExpense(expId: number): Promise<void> {
     return invoke("delete_expense", { expId: expId });
+}
+
+function issueExpenseCheck(checkId: number, checkNumber: string, issuedDate: string, checkDueDate: string | null): Promise<void> {
+    return invoke("issue_expense_check", { checkId: checkId, checkNumber: checkNumber, issuedDate: issuedDate, checkDueDate: checkDueDate });
+}
+
+function rescheduleExpenseCheck(checkId: number, plannedDate: string): Promise<void> {
+    return invoke("reschedule_expense_check", { checkId: checkId, plannedDate: plannedDate });
 }
 
 function getExpenseSettings(): Promise<ExpenseSettings> {
@@ -173,6 +225,7 @@ const isThisMonth = (d: Date): boolean => {
     return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 };
 const plural = (count: number): string => `${count} expense${count === 1 ? "" : "s"}`;
+const addDays = (d: Date, days: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 
 function parseDecimal(text: string): Decimal | null {
     try {
@@ -223,94 +276,289 @@ function renderLimit(): void {
     limitInput.value = dailyCheckLimit.toFixed(2);
 }
 
+/* ---------- credit period and due date ---------- */
+
+/** The credit period as a whole number of days, `null` when blank, `NaN` when it is not usable. */
+function creditDays(): number | null {
+    const text = creditInput.value.trim();
+    if (text === "") return null;
+    if (!/^\d+$/.test(text)) return Number.NaN;
+    const days = Number(text);
+    return days > CREDIT_PERIOD_MAX ? Number.NaN : days;
+}
+
+function updateCreditHint(): void {
+    const days = creditDays();
+    creditHint.textContent = days === null || Number.isNaN(days)
+        ? "Due date is today plus the credit period"
+        : `Due date: ${formatDay(addDays(new Date(), days))}`;
+}
+
+creditInput.addEventListener("input", () => {
+    creditInput.value = creditInput.value.replace(/\D/g, "");
+    setFieldError(creditInput, creditError, null);
+    updateCreditHint();
+});
+
+/* ---------- check allocation: how the amount is split into checks ---------- */
+
+function allocatedTotal(): Decimal {
+    return allocRows.reduce((sum, row) => {
+        const amount = parseDecimal(row.amount.value);
+        return amount !== null && amount.gt(0) ? sum.plus(amount) : sum;
+    }, new Decimal(0));
+}
+
+function updateAllocSummary(): void {
+    const price = parseDecimal(priceInput.value);
+    const allocated = allocatedTotal();
+    allocSummary.classList.remove("ok", "over");
+    if (price === null || price.lte(0)) {
+        allocSummary.textContent = `Allocated ${formatMoney(allocated)}`;
+        return;
+    }
+    const left = price.minus(allocated);
+    if (left.isZero()) {
+        allocSummary.textContent = `${formatMoney(allocated)} of ${formatMoney(price)} allocated`;
+        allocSummary.classList.add("ok");
+    } else if (left.gt(0)) {
+        allocSummary.textContent = `${formatMoney(allocated)} of ${formatMoney(price)} allocated, ${formatMoney(left)} left`;
+    } else {
+        allocSummary.textContent = `${formatMoney(allocated)} of ${formatMoney(price)} allocated, ${formatMoney(left.abs())} too much`;
+        allocSummary.classList.add("over");
+    }
+}
+
+function addAllocRow(amount: string, date: string): void {
+    if (allocRows.length >= CHECKS_MAX) return;
+
+    const root = document.createElement("div");
+    root.className = "alloc_row";
+
+    const amountLabel = document.createElement("label");
+    amountLabel.className = "field";
+    const amountText = document.createElement("span");
+    amountText.textContent = "Amount";
+    const amountInput = document.createElement("input");
+    amountInput.type = "text";
+    amountInput.inputMode = "decimal";
+    amountInput.placeholder = "0.00";
+    amountInput.autocomplete = "off";
+    amountInput.value = amount;
+    amountLabel.append(amountText, amountInput);
+
+    const dateLabel = document.createElement("label");
+    dateLabel.className = "field";
+    const dateText = document.createElement("span");
+    dateText.textContent = "Write on";
+    const dateInput = document.createElement("input");
+    dateInput.type = "date";
+    dateInput.min = toIso(new Date());
+    dateInput.value = date;
+    dateLabel.append(dateText, dateInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "delete_btn alloc_remove";
+    removeButton.textContent = "✕";
+    removeButton.setAttribute("aria-label", "Remove this check");
+
+    root.append(amountLabel, dateLabel, removeButton);
+    allocRowsBox.appendChild(root);
+
+    const row: AllocRow = { root: root, amount: amountInput, date: dateInput };
+    allocRows.push(row);
+
+    amountInput.addEventListener("input", () => {
+        filterAmount(amountInput);
+        amountInput.dataset.touched = "yes";
+        amountInput.classList.remove("invalid");
+        allocError.hidden = true;
+        updateAllocSummary();
+    });
+    dateInput.addEventListener("input", () => {
+        dateInput.classList.remove("invalid");
+        allocError.hidden = true;
+    });
+    removeButton.addEventListener("click", () => {
+        allocRows.splice(allocRows.indexOf(row), 1);
+        root.remove();
+        updateAllocRemoveButtons();
+        updateAllocSummary();
+    });
+
+    addAllocButton.hidden = allocRows.length >= CHECKS_MAX;
+    updateAllocRemoveButtons();
+    updateAllocSummary();
+}
+
+/** The only check of an expense cannot be removed. */
+function updateAllocRemoveButtons(): void {
+    allocRows.forEach((row) => {
+        const button = row.root.querySelector<HTMLButtonElement>(".alloc_remove");
+        if (button) button.hidden = allocRows.length === 1;
+    });
+    addAllocButton.hidden = allocRows.length >= CHECKS_MAX;
+}
+
+function clearAllocRows(): void {
+    allocRows.length = 0;
+    allocRowsBox.innerHTML = "";
+    allocError.hidden = true;
+}
+
+/** A sensible first line for the next check: what is still unallocated, one day after the last check. */
+function addNextAllocRow(): void {
+    const price = parseDecimal(priceInput.value);
+    const left = price === null ? null : price.minus(allocatedTotal());
+    const last = allocRows[allocRows.length - 1];
+    let day = toIso(new Date());
+    if (last?.date.value) {
+        const [year, month, dayOfMonth] = last.date.value.split("-").map(Number);
+        day = toIso(addDays(new Date(year, month - 1, dayOfMonth), 1));
+    }
+    addAllocRow(left !== null && left.gt(0) ? left.toFixed(2) : "", day);
+    allocRows[allocRows.length - 1].amount.focus();
+}
+
+addAllocButton.addEventListener("click", addNextAllocRow);
+
 /* ---------- the form ---------- */
 
 function validateForm(): NewExpense | null {
     const name = nameInput.value.trim();
     const price = parseDecimal(priceInput.value);
     const paymentMethod = paymentMethodInput.value as "CASH" | "CHECK";
-    const checkNumber = checkNumberInput.value.trim();
+    const credit = creditDays();
 
     let nameProblem: string | null = null;
-    if (name === "") nameProblem = "Enter what the money was spent on";
-    else if (Array.from(name).length > NAME_MAX) nameProblem = `The name is too long (${NAME_MAX} characters at most)`;
+    if (name === "") nameProblem = "Enter the bill type";
+    else if (Array.from(name).length > NAME_MAX) nameProblem = `The bill type is too long (${NAME_MAX} characters at most)`;
 
     let priceProblem: string | null = null;
     if (price === null) priceProblem = "Enter the amount";
     else if (price.lte(0)) priceProblem = "Amount must be more than 0";
     else if (price.gt(PRICE_MAX)) priceProblem = "Amount is too large";
+    else if (price.decimalPlaces() > 2) priceProblem = "Use no more than 2 decimal places";
 
-    let checkNumberProblem: string | null = null;
-    let issuedProblem: string | null = null;
-    let dueProblem: string | null = null;
+    let creditProblem: string | null = null;
+    if (credit !== null && Number.isNaN(credit)) creditProblem = `Use whole days, ${CREDIT_PERIOD_MAX} at most`;
+
+    // the checks: each one needs an amount and a day, and together they must equal the amount
+    let allocProblem: string | null = null;
+    let firstBadAllocInput: HTMLInputElement | null = null;
+    const checks: NewCheck[] = [];
     if (paymentMethod === "CHECK") {
-        if (checkNumber === "") checkNumberProblem = "Enter the check number";
-        else if (Array.from(checkNumber).length > CHECK_NUMBER_MAX) checkNumberProblem = `The check number is too long (${CHECK_NUMBER_MAX} characters at most)`;
-        if (!issuedDateInput.value) issuedProblem = "Select the check issued date";
-        if (!dueDateInput.value) dueProblem = "Select the check due date";
-        else if (issuedDateInput.value && dueDateInput.value < issuedDateInput.value) dueProblem = "Due date cannot be before the issued date";
+        const today = toIso(new Date());
+        for (const row of allocRows) {
+            const amount = parseDecimal(row.amount.value);
+            const amountBad = amount === null || amount.lte(0) || amount.decimalPlaces() > 2;
+            const dateBad = !row.date.value || row.date.value < today;
+            row.amount.classList.toggle("invalid", amountBad);
+            row.date.classList.toggle("invalid", dateBad);
+            if (amountBad && !firstBadAllocInput) firstBadAllocInput = row.amount;
+            if (dateBad && !firstBadAllocInput) firstBadAllocInput = row.date;
+            if (!amountBad && !dateBad && amount !== null) checks.push({ amount: amount.toFixed(2), planned_date: row.date.value });
+        }
+        if (allocRows.length === 0) allocProblem = "Add at least one check";
+        else if (firstBadAllocInput) allocProblem = "Each check needs an amount and a day that is today or later";
+        else if (price !== null && !priceProblem && !allocatedTotal().eq(price)) {
+            allocProblem = `The checks must add up to ${formatMoney(price)} (now ${formatMoney(allocatedTotal())})`;
+        }
     }
 
     setFieldError(nameInput, nameError, nameProblem);
     setFieldError(priceInput, priceError, priceProblem);
-    setFieldError(checkNumberInput, checkNumberError, checkNumberProblem);
-    setFieldError(issuedDateInput, issuedDateError, issuedProblem);
-    setFieldError(dueDateInput, dueDateError, dueProblem);
+    setFieldError(creditInput, creditError, creditProblem);
+    allocError.hidden = allocProblem === null;
+    allocError.textContent = allocProblem ?? "";
 
     if (nameProblem) nameInput.focus();
     else if (priceProblem) priceInput.focus();
-    else if (checkNumberProblem) checkNumberInput.focus();
-    else if (issuedProblem) issuedDateInput.focus();
-    else if (dueProblem) dueDateInput.focus();
-    if (nameProblem || priceProblem || checkNumberProblem || issuedProblem || dueProblem || price === null) return null;
+    else if (creditProblem) creditInput.focus();
+    else if (allocProblem) (firstBadAllocInput ?? addAllocButton).focus();
+    if (nameProblem || priceProblem || creditProblem || allocProblem || price === null) return null;
 
-    const isCheck = paymentMethod === "CHECK";
     return {
         name: name,
         price: price.toFixed(2),
         note: optionalText(noteInput.value),
         payment_method: paymentMethod,
-        check_issued_date: isCheck ? issuedDateInput.value : null,
-        check_due_date: isCheck ? dueDateInput.value : null,
         company: optionalText(companyInput.value),
         invoice_number: optionalText(invoiceInput.value),
-        check_number: isCheck ? checkNumber : null,
+        credit_period_days: credit,
+        checks: paymentMethod === "CHECK" ? checks : [],
     };
+}
+
+/** Puts the form back exactly as it is when first opened. */
+function resetForm(): void {
+    form.reset();
+    clearAllocRows();
+    checkFields.hidden = true;
+    formMessage.hidden = true;
+    [nameInput, priceInput, creditInput].forEach((input) => input.classList.remove("invalid"));
+    [nameError, priceError, creditError].forEach((el) => { el.hidden = true; });
+    noteCount.textContent = `0 / ${NOTE_MAX}`;
+    updateCreditHint();
 }
 
 /* ---------- the add-expense popup ---------- */
 
 openExpenseButton.addEventListener("click", () => {
-    formMessage.hidden = true;
+    resetForm();
     expenseDialog.showModal();
     nameInput.focus();
 });
 closeExpenseButton.addEventListener("click", () => expenseDialog.close());
+// Close button, Escape key, or anything else that closes the popup: the next time it opens it is empty.
+expenseDialog.addEventListener("close", resetForm);
+
+/** Enter must not submit the form: it moves to the next field instead. */
+function focusNextField(current: HTMLElement): void {
+    const fields = Array.from(form.querySelectorAll<HTMLElement>("input, select, textarea, #submit_expense"))
+        .filter((el) => !el.closest("[hidden]") && !(el as HTMLInputElement).disabled);
+    const next = fields[fields.indexOf(current) + 1];
+    if (!next) return;
+    next.focus();
+    if (next instanceof HTMLInputElement && next.type === "text") next.select();
+}
+
+form.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (target instanceof HTMLTextAreaElement) return;   // a new line in the note
+    if (target instanceof HTMLButtonElement) return;     // Enter on a button presses that button
+    event.preventDefault();
+    focusNextField(target);
+});
 
 paymentMethodInput.addEventListener("change", () => {
     const isCheck = paymentMethodInput.value === "CHECK";
     checkFields.hidden = !isCheck;
-    if (isCheck && !issuedDateInput.value) issuedDateInput.value = toIso(new Date());
-    if (isCheck && !dueDateInput.value) dueDateInput.value = issuedDateInput.value;
-    checkNumberError.hidden = true;
-    issuedDateError.hidden = true;
-    dueDateError.hidden = true;
-});
-
-issuedDateInput.addEventListener("change", () => {
-    dueDateInput.min = issuedDateInput.value;
-    if (dueDateInput.value && dueDateInput.value < issuedDateInput.value) dueDateInput.value = issuedDateInput.value;
+    allocError.hidden = true;
+    if (isCheck && allocRows.length === 0) {
+        const price = parseDecimal(priceInput.value);
+        addAllocRow(price !== null && price.gt(0) ? price.toFixed(2) : "", toIso(new Date()));
+    }
 });
 
 form.addEventListener("input", () => {
     formMessage.hidden = true;
     setFieldError(nameInput, nameError, null);
     setFieldError(priceInput, priceError, null);
-    setFieldError(checkNumberInput, checkNumberError, null);
     noteCount.textContent = `${Array.from(noteInput.value).length} / ${NOTE_MAX}`;
 });
 
-priceInput.addEventListener("input", () => filterAmount(priceInput));
+priceInput.addEventListener("input", () => {
+    filterAmount(priceInput);
+    // With a single check that the user has not edited, keep it equal to the amount.
+    if (allocRows.length === 1 && allocRows[0].amount.dataset.touched !== "yes") {
+        const price = parseDecimal(priceInput.value);
+        allocRows[0].amount.value = price !== null && price.gt(0) ? price.toFixed(2) : "";
+    }
+    updateAllocSummary();
+});
 
 form.addEventListener("submit", async (event: SubmitEvent) => {
     event.preventDefault();
@@ -323,10 +571,7 @@ form.addEventListener("submit", async (event: SubmitEvent) => {
     submitButton.disabled = true;
     try {
         await addExpense(expense);
-        form.reset();
-        checkFields.hidden = true;
-        dueDateInput.min = "";
-        noteCount.textContent = `0 / ${NOTE_MAX}`;
+        resetForm();
         showMessage(`${expense.name} was added`, false);
         nameInput.focus();
         viewDate = new Date();
@@ -455,6 +700,7 @@ function setView(next: View): void {
     dayPanel.hidden = next !== "day";
     monthPanel.hidden = next !== "month";
     formMessage.hidden = true;
+    checkEdit = null;
     updatePeriodBar();
     void reload();
 }
@@ -468,6 +714,7 @@ tabs.forEach((tab) => {
 
 prevButton.addEventListener("click", () => {
     formMessage.hidden = true;
+    checkEdit = null;
     if (view === "day") {
         viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() - 1);
     } else {
@@ -480,6 +727,7 @@ prevButton.addEventListener("click", () => {
 nextButton.addEventListener("click", () => {
     if (nextButton.disabled) return;
     formMessage.hidden = true;
+    checkEdit = null;
     if (view === "day") {
         viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate() + 1);
     } else {
@@ -495,45 +743,297 @@ function reload(): Promise<void> {
     return view === "day" ? loadDay() : loadMonth();
 }
 
-/* ---------- table cells shared by both views ---------- */
+/* ---------- table cells ---------- */
 
-/** "Item" cell: what it was for, and the note under it. */
-function itemCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
-    const cell = row.insertCell();
-    const itemName = document.createElement("span");
-    itemName.className = "item_name";
-    itemName.textContent = expense.name;
-    cell.appendChild(itemName);
-
-    if (expense.note) {
-        const itemNote = document.createElement("span");
-        itemNote.className = "item_note";
-        itemNote.textContent = expense.note;
-        itemNote.title = expense.note;
-        cell.appendChild(itemNote);
-    }
-}
-
-function textCell(row: HTMLTableRowElement, text: string | null, className = ""): void {
+function textCell(row: HTMLTableRowElement, text: string | null, className = ""): HTMLTableCellElement {
     const cell = row.insertCell();
     cell.className = className || (text ? "" : "muted_cell");
     cell.textContent = text ?? "—";
+    return cell;
 }
 
-/** The columns shown by both the Day and the Month table, so the two cannot drift apart. */
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+}
+
+/** What to show next to a check expense's name: how many of its checks are written. */
+function checkProgress(expense: ExpenseRow): { text: string, level: "todo" | "partial" | "done" } | null {
+    if (expense.payment_method !== "CHECK") return null;
+    const total = expense.checks.length;
+    const written = expense.checks.filter((c) => c.status === "ISSUED").length;
+    if (total === 0 || written === 0) return { text: total > 1 ? `${total} checks to write` : "Check to write", level: "todo" };
+    if (written < total) return { text: `${written} of ${total} checks written`, level: "partial" };
+    return { text: total > 1 ? "All checks written" : "Check written", level: "done" };
+}
+
+/** The "Bill type" cell: an arrow that shows the row opens, the name, and the check progress. */
+function billTypeCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
+    const cell = row.insertCell();
+    const line = element("div", "bill_line");
+    line.appendChild(element("span", "row_arrow", "›"));
+    line.appendChild(element("span", "item_name", expense.name));
+    const progress = checkProgress(expense);
+    if (progress) line.appendChild(element("span", `pill pill_${progress.level}`, progress.text));
+    cell.appendChild(line);
+}
+
+/** Both tables list the same columns, so they cannot drift apart. */
 function expenseCells(row: HTMLTableRowElement, expense: ExpenseRow): void {
     textCell(row, formatIsoDay(expense.exp_date), "check_date");
-    itemCell(row, expense);
-    textCell(row, expense.company);
+    billTypeCell(row, expense);
     textCell(row, expense.invoice_number);
 
     const priceCell = row.insertCell();
     priceCell.className = "num";
     priceCell.textContent = formatMoney(new Decimal(expense.price));
 
-    textCell(row, expense.check_number);
-    textCell(row, expense.check_issued_date ? formatIsoDay(expense.check_issued_date) : null, "check_date");
-    textCell(row, expense.check_due_date ? formatIsoDay(expense.check_due_date) : null, "check_date");
+    textCell(row, expense.due_date ? formatIsoDay(expense.due_date) : null, "check_date");
+}
+
+/* ---------- the expanded details of an expense ---------- */
+
+function detailItem(list: HTMLElement, label: string, value: string | null): void {
+    const item = element("div", "detail_item");
+    item.appendChild(element("span", "detail_label", label));
+    item.appendChild(element("span", value ? "detail_value" : "detail_value muted_cell", value ?? "—"));
+    list.appendChild(item);
+}
+
+function buildDetails(expense: ExpenseRow, onChange: () => Promise<void>): HTMLElement {
+    const box = element("div", "detail_box");
+
+    const list = element("div", "detail_list");
+    detailItem(list, "Paid by", expense.payment_method === "CHECK" ? "Check" : "Cash");
+    detailItem(list, "Company", expense.company);
+    detailItem(list, "Credit period", expense.credit_period_days === null ? null : `${expense.credit_period_days} day${expense.credit_period_days === 1 ? "" : "s"}`);
+    detailItem(list, "Recorded", `${formatIsoDay(expense.exp_date)}, ${expense.exp_time}${expense.added_by ? ` by ${expense.added_by}` : ""}`);
+    box.appendChild(list);
+
+    if (expense.note) {
+        const note = element("div", "detail_item detail_note");
+        note.appendChild(element("span", "detail_label", "Note"));
+        note.appendChild(element("span", "detail_value", expense.note));
+        box.appendChild(note);
+    }
+
+    if (expense.payment_method === "CHECK") {
+        const checksBox = element("div", "checks_box");
+        box.appendChild(checksBox);
+        renderChecks(checksBox, expense, onChange);
+    }
+    return box;
+}
+
+function statusPill(check: ExpenseCheck): HTMLElement {
+    return check.status === "ISSUED"
+        ? element("span", "pill pill_done", "Written")
+        : element("span", "pill pill_todo", "To write");
+}
+
+function smallButton(text: string, primary = false): HTMLButtonElement {
+    const button = element("button", primary ? "btn btn_primary small_btn" : "btn small_btn", text);
+    button.type = "button";
+    return button;
+}
+
+function inlineInput(type: "text" | "date", value: string): HTMLInputElement {
+    const input = element("input", "inline_input");
+    input.type = type;
+    input.value = value;
+    return input;
+}
+
+/** The table of an expense's checks, with "Mark written" and "Move day" for the ones not written yet. */
+function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: () => Promise<void>): void {
+    box.innerHTML = "";
+
+    const written = expense.checks.filter((c) => c.status === "ISSUED")
+        .reduce((sum, c) => sum.plus(new Decimal(c.amount)), new Decimal(0));
+    const head = element("div", "checks_head");
+    head.appendChild(element("span", "detail_label", "Checks"));
+    head.appendChild(element("small", "check_limit_hint", `${formatMoney(written)} of ${formatMoney(new Decimal(expense.price))} written`));
+    box.appendChild(head);
+
+    if (expense.checks.length === 0) {
+        box.appendChild(element("p", "check_limit_hint", "No checks are recorded for this expense."));
+        return;
+    }
+
+    const message = element("p", "form_msg error", "");
+    message.hidden = true;
+
+    const wrap = element("div", "checks_scroll");
+    const table = element("table", "checks_table");
+    const headRow = table.createTHead().insertRow();
+    ["Amount", "Status", "Write on", "Check no.", "Written on", "Check due", ""].forEach((title, index) => {
+        const th = element("th", index === 0 ? "num" : "", title);
+        headRow.appendChild(th);
+    });
+    const body = table.createTBody();
+
+    for (const check of expense.checks) {
+        const row = body.insertRow();
+        const editing = checkEdit !== null && checkEdit.checkId === check.check_id ? checkEdit.mode : null;
+
+        const amountCell = row.insertCell();
+        amountCell.className = "num";
+        amountCell.textContent = formatMoney(new Decimal(check.amount));
+        row.insertCell().appendChild(statusPill(check));
+
+        // "Write on": the planned day, or a date box while moving the check
+        const plannedCell = row.insertCell();
+        let moveInput: HTMLInputElement | null = null;
+        if (editing === "move") {
+            moveInput = inlineInput("date", check.planned_date);
+            moveInput.min = toIso(new Date());
+            plannedCell.appendChild(moveInput);
+        } else {
+            plannedCell.className = "check_date";
+            plannedCell.textContent = formatIsoDay(check.planned_date);
+        }
+
+        // "Check no.", "Written on", "Check due": filled in when written, boxes while marking it written
+        let numberInput: HTMLInputElement | null = null;
+        let writtenInput: HTMLInputElement | null = null;
+        let dueInput: HTMLInputElement | null = null;
+        if (editing === "issue") {
+            numberInput = inlineInput("text", "");
+            numberInput.maxLength = CHECK_NUMBER_MAX;
+            numberInput.placeholder = "e.g. 004512";
+            writtenInput = inlineInput("date", toIso(new Date()));
+            writtenInput.max = toIso(new Date());
+            dueInput = inlineInput("date", "");
+            row.insertCell().appendChild(numberInput);
+            row.insertCell().appendChild(writtenInput);
+            row.insertCell().appendChild(dueInput);
+        } else {
+            textCell(row, check.check_number);
+            textCell(row, check.issued_date ? formatIsoDay(check.issued_date) : null, "check_date");
+            textCell(row, check.check_due_date ? formatIsoDay(check.check_due_date) : null, "check_date");
+        }
+
+        const actions = row.insertCell();
+        actions.className = "check_actions";
+        const rerender = (): void => renderChecks(box, expense, onChange);
+        const fail = (err: unknown): void => {
+            message.textContent = String(err);
+            message.hidden = false;
+        };
+
+        if (check.status === "ISSUED") continue;
+
+        if (editing === null) {
+            const markButton = smallButton("Mark written", true);
+            markButton.addEventListener("click", () => {
+                checkEdit = { checkId: check.check_id, mode: "issue" };
+                rerender();
+            });
+            const moveButton = smallButton("Move day");
+            moveButton.addEventListener("click", () => {
+                checkEdit = { checkId: check.check_id, mode: "move" };
+                rerender();
+            });
+            actions.append(markButton, moveButton);
+            continue;
+        }
+
+        const saveButton = smallButton("Save", true);
+        const cancelButton = smallButton("Cancel");
+        actions.append(saveButton, cancelButton);
+        cancelButton.addEventListener("click", () => {
+            checkEdit = null;
+            rerender();
+        });
+
+        const save = async (): Promise<void> => {
+            message.hidden = true;
+            try {
+                if (editing === "issue" && numberInput && writtenInput && dueInput) {
+                    const number = numberInput.value.trim();
+                    if (number === "") { numberInput.classList.add("invalid"); numberInput.focus(); return fail("Enter the check number"); }
+                    if (!writtenInput.value) { writtenInput.classList.add("invalid"); return fail("Select the day the check was written"); }
+                    if (dueInput.value && dueInput.value < writtenInput.value) { dueInput.classList.add("invalid"); return fail("The check due date cannot be before the day it was written"); }
+                    saveButton.disabled = true;
+                    await issueExpenseCheck(check.check_id, number, writtenInput.value, dueInput.value || null);
+                } else if (editing === "move" && moveInput) {
+                    if (!moveInput.value || moveInput.value < toIso(new Date())) { moveInput.classList.add("invalid"); return fail("Pick today or a later day"); }
+                    saveButton.disabled = true;
+                    await rescheduleExpenseCheck(check.check_id, moveInput.value);
+                }
+                checkEdit = null;
+                await onChange();
+            } catch (err) {
+                saveButton.disabled = false;
+                fail(err);
+            }
+        };
+        saveButton.addEventListener("click", () => void save());
+        row.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                void save();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                cancelButton.click();
+            }
+        });
+        (numberInput ?? moveInput)?.focus();
+    }
+
+    wrap.appendChild(table);
+    box.appendChild(wrap);
+    box.appendChild(message);
+}
+
+/* ---------- the rows of both tables ---------- */
+
+function setExpanded(row: HTMLTableRowElement, detail: HTMLTableRowElement, expId: number, open: boolean): void {
+    if (open) expandedIds.add(expId); else expandedIds.delete(expId);
+    row.classList.toggle("open", open);
+    row.setAttribute("aria-expanded", String(open));
+    detail.hidden = !open;
+}
+
+/**
+ * Fills a table body. Each expense is a clickable row followed by a hidden details row that opens
+ * under it and lists the checks.
+ */
+function renderExpenseRows(body: HTMLTableSectionElement, expenses: ExpenseRow[], withDelete: boolean): void {
+    body.innerHTML = "";
+    const columns = withDelete ? 6 : 5;
+
+    expenses.forEach((expense) => {
+        const row = body.insertRow();
+        row.className = "expense_row";
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        expenseCells(row, expense);
+        if (withDelete) {
+            const actionCell = row.insertCell();
+            actionCell.appendChild(deleteButton(expense.exp_id));
+        }
+
+        const detail = body.insertRow();
+        detail.className = "detail_row";
+        const detailCell = detail.insertCell();
+        detailCell.colSpan = columns;
+        detailCell.appendChild(buildDetails(expense, reload));
+
+        setExpanded(row, detail, expense.exp_id, expandedIds.has(expense.exp_id));
+
+        row.addEventListener("click", (event: MouseEvent) => {
+            if ((event.target as HTMLElement).closest("button")) return;
+            setExpanded(row, detail, expense.exp_id, !expandedIds.has(expense.exp_id));
+        });
+        row.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
+            event.preventDefault();
+            setExpanded(row, detail, expense.exp_id, !expandedIds.has(expense.exp_id));
+        });
+    });
 }
 
 /* ---------- the day ---------- */
@@ -550,21 +1050,13 @@ async function loadDay(): Promise<void> {
 }
 
 function renderDay(day: ExpensesDay): void {
-    const today = isToday(viewDate);
-
     totalSpent.textContent = formatMoney(new Decimal(day.total));
     expenseCount.textContent = plural(day.expenses.length);
     emptyMessage.hidden = day.expenses.length > 0;
+    expensesHint.hidden = day.expenses.length === 0;
 
     disarmDelete();
-    expensesBody.innerHTML = "";
-    day.expenses.forEach((expense) => {
-        const row = expensesBody.insertRow();
-        expenseCells(row, expense);
-
-        const actionCell = row.insertCell();
-        if (today) actionCell.appendChild(deleteButton(expense.exp_id));
-    });
+    renderExpenseRows(expensesBody, day.expenses, isToday(viewDate));
 }
 
 /* ---------- the month ---------- */
@@ -585,10 +1077,7 @@ function renderMonth(month: ExpensesMonth): void {
     monthCount.textContent = plural(month.expenses.length);
     monthEmpty.hidden = month.expenses.length > 0;
 
-    monthBody.innerHTML = "";
-    month.expenses.forEach((expense) => {
-        expenseCells(monthBody.insertRow(), expense);
-    });
+    renderExpenseRows(monthBody, month.expenses, false);
 }
 
 /* ---------- removing a mistake: click once to arm, click again to remove ---------- */
@@ -622,6 +1111,7 @@ function deleteButton(expId: number): HTMLButtonElement {
         disarmDelete();
         try {
             await deleteExpense(expId);
+            expandedIds.delete(expId);
             await loadDay();
         } catch (err) {
             showPageError(String(err));
@@ -635,5 +1125,6 @@ function deleteButton(expId: number): HTMLButtonElement {
 todayHint.textContent = `Recorded for today, ${formatDay(new Date())}, by ${user.full_name?.trim() || user.username}`;
 setLimitEditing(false);
 updatePeriodBar();
+updateCreditHint();
 await loadSettings();
 void loadDay();

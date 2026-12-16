@@ -70,19 +70,17 @@
                     <thead>
                         <tr>
                             <th>Date</th>
-                            <th>Item</th>
-                            <th>Company</th>
+                            <th>Bill type</th>
                             <th>Invoice no.</th>
                             <th class="num">Amount</th>
-                            <th>Check no.</th>
-                            <th>Check issued</th>
-                            <th>Check due</th>
+                            <th>Due date</th>
                             <th></th>
                         </tr>
                     </thead>
                     <tbody id="expenses_body"></tbody>
                 </table>
                 <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
+                <p class="table_hint" id="expenses_hint" hidden>Click an expense to see its details and checks.</p>
             </div>
         </section>
 
@@ -104,13 +102,10 @@
                     <thead>
                         <tr>
                             <th>Date</th>
-                            <th>Item</th>
-                            <th>Company</th>
+                            <th>Bill type</th>
                             <th>Invoice no.</th>
                             <th class="num">Amount</th>
-                            <th>Check no.</th>
-                            <th>Check issued</th>
-                            <th>Check due</th>
+                            <th>Due date</th>
                         </tr>
                     </thead>
                     <tbody id="month_body"></tbody>
@@ -129,8 +124,8 @@
             <p class="today_hint" id="today_hint">Recorded for today</p>
 
             <label class="field">
-                <span>What was it for</span>
-                <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Printer paper" autocomplete="off">
+                <span>Bill type</span>
+                <input type="text" id="exp_name" maxlength="400" placeholder="e.g. Electricity bill, Medicine purchase" autocomplete="off">
                 <small class="field_error" id="err_name" hidden></small>
             </label>
 
@@ -153,6 +148,13 @@
             </label>
 
             <label class="field">
+                <span>Credit period in days <em>(optional)</em></span>
+                <input type="text" id="exp_credit" inputmode="numeric" maxlength="4" placeholder="e.g. 60" autocomplete="off">
+                <small class="field_hint" id="credit_hint">Due date is today plus the credit period</small>
+                <small class="field_error" id="err_credit" hidden></small>
+            </label>
+
+            <label class="field">
                 <span>Paid by</span>
                 <select id="exp_payment_method">
                     <option value="CASH">Cash</option>
@@ -161,22 +163,15 @@
             </label>
 
             <div class="check_fields" id="check_fields" hidden>
-                <label class="field">
-                    <span>Check number</span>
-                    <input type="text" id="check_number" maxlength="30" placeholder="e.g. 004512" autocomplete="off">
-                    <small class="field_error" id="err_check_number" hidden></small>
-                </label>
-                <label class="field">
-                    <span>Check issued date</span>
-                    <input type="date" id="check_issued_date">
-                    <small class="field_error" id="err_issued_date" hidden></small>
-                </label>
-                <label class="field">
-                    <span>Check due date</span>
-                    <input type="date" id="check_due_date">
-                    <small class="field_error" id="err_due_date" hidden></small>
-                </label>
+                <div class="alloc_head">
+                    <span class="alloc_title">Checks to write</span>
+                    <small class="alloc_summary" id="alloc_summary"></small>
+                </div>
+                <div class="alloc_rows" id="alloc_rows"></div>
+                <button type="button" class="btn" id="add_alloc">+ Add check</button>
+                <small class="field_error" id="err_alloc" hidden></small>
                 <p class="check_limit_hint" id="check_limit_hint">Daily check limit: Rs. 160,000.00</p>
+                <p class="check_limit_hint">Check numbers are entered later, when each check is written.</p>
             </div>
 
             <label class="field">

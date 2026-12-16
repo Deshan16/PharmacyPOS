@@ -11,7 +11,7 @@
 }
 
 /* add-expense popup */
-.expense_dialog { margin: auto; padding: 0; width: min(440px, 94vw); max-height: 90vh; overflow: auto; background: none; border: none; color: var(--text); }
+.expense_dialog { margin: auto; padding: 0; width: min(500px, 94vw); max-height: 90vh; overflow: auto; background: none; border: none; color: var(--text); }
 .expense_dialog::backdrop { background: rgba(0,0,0,0.6); }
 
 .expense_form,
@@ -45,6 +45,18 @@
 .check_fields { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid rgba(124,131,255,0.22); border-radius: var(--radius); background: rgba(124,131,255,0.06); }
 .check_fields[hidden] { display: none; }
 .check_limit_hint { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
+.field_hint { color: var(--muted); font-size: 11px; text-transform: none; letter-spacing: normal; font-weight: 500; }
+
+/* ---------- check allocation in the add-expense form ---------- */
+.alloc_head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.alloc_title { color: var(--text); font-size: 13px; font-weight: 650; }
+.alloc_summary { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.alloc_summary.ok { color: var(--success); }
+.alloc_summary.over { color: var(--critical-edge); }
+.alloc_rows { display: flex; flex-direction: column; gap: 10px; }
+.alloc_row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.alloc_row .delete_btn { height: 42px; }
+.check_fields > .btn { align-self: flex-start; }
 
 .day_panel[hidden] { display: none; }
 .day_head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -111,7 +123,7 @@
 .limit_msg.error { color: #ff7587; }
 
 .table_box { max-height: min(680px, 68vh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
-.table_box table { width: 100%; min-width: 920px; border-collapse: separate; border-spacing: 0; }
+.table_box table { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; }
 .table_box thead { position: sticky; top: 0; z-index: 1; }
 .table_box th { background: rgba(24,27,38,0.98); white-space: nowrap; }
 .table_box td, .table_box th { padding: 13px 12px; }
@@ -137,12 +149,56 @@ td { vertical-align: top; }
 .delete_btn:hover { color: #ff7587; background: var(--critical-fill); }
 .delete_btn.confirm { color: #ff7587; background: var(--critical-fill); border-color: var(--critical-edge); }
 
+/* ---------- clickable expense rows and their details ---------- */
+.table_hint { padding: 10px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); }
+.expense_row { cursor: pointer; transition: background 0.15s; }
+.expense_row:hover, .expense_row.open { background: rgba(124,131,255,0.07); }
+.expense_row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bill_line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row_arrow { display: inline-block; width: 14px; color: var(--muted); font-size: 16px; line-height: 1; transition: transform 0.15s; }
+.expense_row.open .row_arrow { transform: rotate(90deg); color: var(--accent); }
+
+.pill { display: inline-block; padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pill_todo { color: var(--expiring-edge); background: var(--expiring-fill); border-color: rgba(245,176,66,0.35); }
+.pill_partial { color: var(--low-stock-edge); background: var(--low-stock-fill); border-color: rgba(34,211,238,0.35); }
+.pill_done { color: var(--success); background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.35); }
+
+.detail_row > td { padding: 0; background: rgba(5,6,10,0.35); }
+.detail_row[hidden] { display: none; }
+.detail_box { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 20px 34px; }
+.detail_list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.detail_item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.detail_label { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; }
+.detail_value { overflow-wrap: anywhere; font-size: 13px; }
+.detail_note .detail_value { white-space: pre-wrap; }
+
+.checks_box { display: flex; flex-direction: column; gap: 10px; }
+.checks_head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.checks_head .check_limit_hint { margin: 0; font-variant-numeric: tabular-nums; }
+.checks_scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.checks_table { width: 100%; min-width: 760px; border-collapse: collapse; }
+.checks_table th, .checks_table td { padding: 9px 10px; vertical-align: middle; font-size: 13px; }
+.checks_table th { white-space: nowrap; }
+.check_actions { white-space: nowrap; text-align: right; }
+.check_actions .btn + .btn { margin-left: 6px; }
+.small_btn { min-height: 0; padding: 6px 12px; font-size: 12px; }
+.inline_input {
+    width: 100%; min-width: 120px; height: 34px; padding: 0 10px;
+    background: rgba(5,6,10,0.55); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 8px; outline: none; font: inherit; font-size: 13px;
+}
+.inline_input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.inline_input.invalid { border-color: var(--critical-edge); box-shadow: 0 0 0 3px rgba(251,75,98,0.15); }
+
 @media (max-width: 640px) {
     .expenses_page { padding: 14px; gap: 14px; }
     .expense_form, .day_panel { padding: 17px; }
     .check_limit_card { grid-template-columns: 1fr; }
     .limit_form { grid-template-columns: 1fr; }
     .day_head { align-items: flex-start; flex-direction: column; }
+    .alloc_row { grid-template-columns: 1fr 1fr; }
+    .alloc_row .alloc_remove { grid-column: 1 / -1; }
+    .detail_box { padding: 14px; }
     .limit_actions { flex-wrap: wrap; }
     .tabs_bar { align-items: stretch; flex-direction: column; padding: 12px 14px; }
     .tabs { width: 100%; }

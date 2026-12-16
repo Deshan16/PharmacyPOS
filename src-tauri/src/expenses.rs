@@ -1,8 +1,16 @@
 //! Daily business expenses (stock bought for the shop, bills, repairs). Admin only.
 //!
-//! Check expenses count against the configurable daily value limit using the check's issued date.
+//! An expense is paid in cash or by check. An expense paid by check is a set of checks
+//! (`Expense_Checks`): they are *allocated* when the expense is added (an amount and the day each
+//! one is meant to be written) and later marked *issued* when the check is actually written.
+//!
+//! Every day has a configurable maximum total value of checks. An allocated check counts on its
+//! planned day and an issued check on the day it was written. Each time a check is allocated,
+//! moved to another day or issued, that day's total is checked against the limit.
 
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
 use sqlx::MySqlPool;
 use tauri::State;
@@ -14,26 +22,58 @@ const NOTE_MAX: usize = 2000;
 const COMPANY_MAX: usize = 150;
 const INVOICE_MAX: usize = 50;
 const CHECK_NUMBER_MAX: usize = 30;
+/// Longest credit period accepted, in days (ten years).
+const CREDIT_PERIOD_MAX: u32 = 3650;
+/// Most checks one expense can be split into.
+const CHECKS_MAX: usize = 50;
+
+const ALLOCATED: &str = "ALLOCATED";
+const ISSUED: &str = "ISSUED";
+
+/// One planned check of a new expense: how much, and the day it is meant to be written.
+#[derive(serde::Deserialize)]
+pub struct NewCheck {
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    pub planned_date: NaiveDate,
+}
 
 /// Payload received from the frontend.
 #[derive(serde::Deserialize)]
 pub struct NewExpense {
+    /// The bill type: what the money was spent on.
     pub name: String,
     #[serde(with = "rust_decimal::serde::str")]
     pub price: Decimal,
     pub note: Option<String>,
     pub payment_method: String,
-    pub check_issued_date: Option<NaiveDate>,
-    pub check_due_date: Option<NaiveDate>,
     /// Who the money was paid to. Optional.
     #[serde(default)]
     pub company: Option<String>,
     /// The supplier's invoice number. Optional.
     #[serde(default)]
     pub invoice_number: Option<String>,
-    /// Required when `payment_method` is `"CHECK"`, not allowed for cash.
+    /// Days the supplier gives us to pay. The due date is today plus this. Optional.
     #[serde(default)]
+    pub credit_period_days: Option<u32>,
+    /// Required (and must add up to `price`) when `payment_method` is `"CHECK"`, not allowed for cash.
+    #[serde(default)]
+    pub checks: Vec<NewCheck>,
+}
+
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct ExpenseCheck {
+    pub check_id: i32,
+    pub exp_id: i32,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    /// The day this check is meant to be written.
+    pub planned_date: NaiveDate,
+    /// `"ALLOCATED"` (not written yet) or `"ISSUED"` (written).
+    pub status: String,
     pub check_number: Option<String>,
+    pub issued_date: Option<NaiveDate>,
+    pub check_due_date: Option<NaiveDate>,
 }
 
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -46,13 +86,16 @@ pub struct ExpenseRow {
     pub exp_time: String,
     pub added_by: Option<String>,
     pub payment_method: String,
-    pub check_issued_date: Option<NaiveDate>,
-    pub check_due_date: Option<NaiveDate>,
     /// The day the expense was recorded.
     pub exp_date: NaiveDate,
     pub company: Option<String>,
     pub invoice_number: Option<String>,
-    pub check_number: Option<String>,
+    pub credit_period_days: Option<i32>,
+    /// `exp_date` plus the credit period. `None` when no credit period was given.
+    pub due_date: Option<NaiveDate>,
+    /// The checks of an expense paid by check (empty for cash). Filled in after the row is read.
+    #[sqlx(skip)]
+    pub checks: Vec<ExpenseCheck>,
 }
 
 #[derive(serde::Serialize)]
@@ -105,6 +148,32 @@ pub async fn delete_expense(pool: State<'_, MySqlPool>, session: State<'_, Sessi
     remove_expense(pool.inner(), exp_id, Local::now().date_naive()).await
 }
 
+/// Marks an allocated check as written: records its number and the day it was written.
+#[tauri::command]
+pub async fn issue_expense_check(
+    pool: State<'_, MySqlPool>,
+    session: State<'_, Session>,
+    check_id: i32,
+    check_number: String,
+    issued_date: NaiveDate,
+    check_due_date: Option<NaiveDate>,
+) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    issue_check(pool.inner(), Local::now().date_naive(), check_id, &check_number, issued_date, check_due_date).await
+}
+
+/// Moves an allocated check to another day it is meant to be written.
+#[tauri::command]
+pub async fn reschedule_expense_check(
+    pool: State<'_, MySqlPool>,
+    session: State<'_, Session>,
+    check_id: i32,
+    planned_date: NaiveDate,
+) -> Result<(), AppErrors> {
+    require_admin(&session)?;
+    move_check(pool.inner(), Local::now().date_naive(), check_id, planned_date).await
+}
+
 #[tauri::command]
 pub async fn get_expense_settings(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<ExpenseSettings, AppErrors> {
     require_admin(&session)?;
@@ -142,7 +211,9 @@ struct CleanExpense {
     note: Option<String>,
     company: Option<String>,
     invoice_number: Option<String>,
-    check_number: Option<String>,
+    credit_period_days: Option<u32>,
+    /// `today` plus the credit period.
+    due_date: Option<NaiveDate>,
 }
 
 /// Trims optional text. Blank becomes `None`; too long is an error that names the field.
@@ -154,93 +225,222 @@ fn clean_optional(value: &Option<String>, max: usize, label: &str) -> Result<Opt
     Ok(text.map(str::to_string))
 }
 
-fn validate(expense: &NewExpense) -> Result<CleanExpense, AppErrors> {
+/// An amount must be more than 0, have at most 2 decimal places and fit the DECIMAL(10, 2) column.
+fn check_amount(amount: Decimal, label: &str) -> Result<(), AppErrors> {
+    let invalid = |msg: String| AppErrors::InvalidInput(msg);
+    if amount <= Decimal::ZERO {
+        return Err(invalid(format!("{label} must be more than 0")));
+    }
+    if amount.normalize().scale() > 2 {
+        return Err(invalid(format!("{label} can have at most 2 decimal places")));
+    }
+    if amount > Decimal::new(9_999_999_999, 2) {
+        return Err(invalid(format!("{label} is too large")));
+    }
+    Ok(())
+}
+
+fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppErrors> {
     let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
     let name = expense.name.trim();
     if name.is_empty() {
-        return Err(invalid("Enter what the money was spent on"));
+        return Err(invalid("Enter the bill type"));
     }
     if name.chars().count() > NAME_MAX {
-        return Err(invalid("The name is too long (400 characters at most)"));
+        return Err(invalid("The bill type is too long (400 characters at most)"));
     }
-    if expense.price <= Decimal::ZERO {
-        return Err(invalid("Amount must be more than 0"));
-    }
-    if expense.price.normalize().scale() > 2 {
-        return Err(invalid("Amount can have at most 2 decimal places"));
-    }
-    if expense.price > Decimal::new(9_999_999_999, 2) {
-        return Err(invalid("Amount is too large"));
-    }
+    check_amount(expense.price, "Amount")?;
     if expense.payment_method != "CASH" && expense.payment_method != "CHECK" {
         return Err(invalid("Select Cash or Check as the payment method"));
     }
 
     let company = clean_optional(&expense.company, COMPANY_MAX, "The company name")?;
     let invoice_number = clean_optional(&expense.invoice_number, INVOICE_MAX, "The invoice number")?;
-    let check_number = clean_optional(&expense.check_number, CHECK_NUMBER_MAX, "The check number")?;
+
+    let due_date = match expense.credit_period_days {
+        None => None,
+        Some(days) if days > CREDIT_PERIOD_MAX => {
+            return Err(AppErrors::InvalidInput(format!("The credit period can be {CREDIT_PERIOD_MAX} days at most")));
+        }
+        Some(days) => Some(
+            today.checked_add_signed(Duration::days(i64::from(days))).ok_or_else(|| invalid("The credit period is too long"))?
+        ),
+    };
 
     if expense.payment_method == "CHECK" {
-        if check_number.is_none() {
-            return Err(invalid("Enter the check number"));
+        if expense.checks.is_empty() {
+            return Err(invalid("Add at least one check"));
         }
-        let issued = expense.check_issued_date.ok_or_else(|| invalid("Select the check issued date"))?;
-        let due = expense.check_due_date.ok_or_else(|| invalid("Select the check due date"))?;
-        if due < issued {
-            return Err(invalid("Check due date cannot be before the issued date"));
+        if expense.checks.len() > CHECKS_MAX {
+            return Err(AppErrors::InvalidInput(format!("An expense can be split into {CHECKS_MAX} checks at most")));
         }
-    } else if expense.check_issued_date.is_some() || expense.check_due_date.is_some() || check_number.is_some() {
-        return Err(invalid("Cash expenses cannot include check details"));
+        let mut allocated = Decimal::ZERO;
+        for check in &expense.checks {
+            check_amount(check.amount, "A check amount")?;
+            if check.planned_date < today {
+                return Err(invalid("A check cannot be planned for a day that has already passed"));
+            }
+            allocated += check.amount;
+        }
+        if allocated != expense.price {
+            return Err(AppErrors::InvalidInput(format!(
+                "The checks must add up to the amount: Rs. {:.2} allocated, Rs. {:.2} needed",
+                allocated, expense.price
+            )));
+        }
+    } else if !expense.checks.is_empty() {
+        return Err(invalid("Cash expenses cannot have checks"));
     }
 
     let note = clean_optional(&expense.note, NOTE_MAX, "The note")?;
-    Ok(CleanExpense { name: name.to_string(), note, company, invoice_number, check_number })
+    Ok(CleanExpense {
+        name: name.to_string(), note, company, invoice_number,
+        credit_period_days: expense.credit_period_days, due_date,
+    })
 }
 
-/// Validates and saves an expense. Check insertion and limit calculation are serialized by locking the setting row.
+/// Reads the daily limit and locks its row, so two check changes cannot both pass the limit at once.
+async fn read_limit_locked(conn: &mut sqlx::MySqlConnection) -> Result<Decimal, AppErrors> {
+    sqlx::query_scalar::<_, Decimal>("SELECT setting_value FROM AppSettings WHERE setting_key = 'daily_check_limit' FOR UPDATE;")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
+}
+
+/// Total value of checks counted on `day`: allocated checks planned for it plus checks written on it.
+/// `skip_check_id` leaves one check out (the one being moved or issued); pass 0 to leave none out.
+async fn day_check_total(conn: &mut sqlx::MySqlConnection, day: NaiveDate, skip_check_id: i32) -> Result<Decimal, AppErrors> {
+    sqlx::query_scalar::<_, Decimal>("
+            SELECT COALESCE(SUM(amount), 0.00) FROM Expense_Checks
+            WHERE check_id <> ?
+              AND ((status = 'ALLOCATED' AND planned_date = ?) OR (status = 'ISSUED' AND issued_date = ?));
+        ")
+        .bind(skip_check_id)
+        .bind(day)
+        .bind(day)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
+}
+
+fn limit_error(day: NaiveDate, already: Decimal, adding: Decimal, limit: Decimal) -> AppErrors {
+    AppErrors::InvalidInput(format!(
+        "Daily check limit exceeded for {}. Already counted that day: Rs. {:.2}; this adds Rs. {:.2}; limit: Rs. {:.2}.",
+        day.format("%d %b %Y"), already, adding, limit
+    ))
+}
+
+/// Validates and saves an expense and, for a check expense, its allocated checks.
+/// Everything is saved in one transaction, and the daily limit is checked for every planned day first.
 pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, expense: NewExpense) -> Result<(), AppErrors> {
-    let clean = validate(&expense)?;
+    let today = now.date();
+    let clean = validate(&expense, today)?;
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
 
     if expense.payment_method == "CHECK" {
-        let issued_date = expense.check_issued_date.expect("validated check issued date");
-        let limit = sqlx::query_scalar::<_, Decimal>("SELECT setting_value FROM AppSettings WHERE setting_key = 'daily_check_limit' FOR UPDATE;")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-        let already_issued = sqlx::query_scalar::<_, Decimal>("
-                SELECT COALESCE(SUM(price), 0.00) FROM Expens
-                WHERE payment_method = 'CHECK' AND check_issued_date = ?;
-            ")
-            .bind(issued_date)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-        if already_issued + expense.price > limit {
-            return Err(AppErrors::InvalidInput(format!(
-                "Daily check limit exceeded. Already issued: Rs. {:.2}; limit: Rs. {:.2}.",
-                already_issued, limit
-            )));
+        let limit = read_limit_locked(&mut *tx).await?;
+        let mut adding_per_day: BTreeMap<NaiveDate, Decimal> = BTreeMap::new();
+        for check in &expense.checks {
+            *adding_per_day.entry(check.planned_date).or_insert(Decimal::ZERO) += check.amount;
+        }
+        for (day, adding) in adding_per_day {
+            let already = day_check_total(&mut *tx, day, 0).await?;
+            if already + adding > limit {
+                return Err(limit_error(day, already, adding, limit));
+            }
         }
     }
 
-    sqlx::query("
+    let saved = sqlx::query("
             INSERT INTO Expens (name, price, note, exp_date, exp_time, user_id, payment_method,
-                                check_issued_date, check_due_date, company, invoice_number, check_number)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                company, invoice_number, credit_period_days, due_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(clean.name)
         .bind(expense.price)
         .bind(clean.note)
-        .bind(now.date())
+        .bind(today)
         .bind(now.time())
         .bind(user_id)
         .bind(&expense.payment_method)
-        .bind(expense.check_issued_date)
-        .bind(expense.check_due_date)
         .bind(clean.company)
         .bind(clean.invoice_number)
-        .bind(clean.check_number)
+        .bind(clean.credit_period_days)
+        .bind(clean.due_date)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    let exp_id = saved.last_insert_id();
+
+    for check in &expense.checks {
+        sqlx::query("INSERT INTO Expense_Checks (exp_id, amount, planned_date) VALUES (?, ?, ?);")
+            .bind(exp_id)
+            .bind(check.amount)
+            .bind(check.planned_date)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    }
+
+    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    Ok(())
+}
+
+/// Loads an allocated check's amount under a row lock. Errors when it is missing or already written.
+async fn lock_allocated_check(conn: &mut sqlx::MySqlConnection, check_id: i32) -> Result<Decimal, AppErrors> {
+    let found = sqlx::query_as::<_, (Decimal, String)>("SELECT amount, status FROM Expense_Checks WHERE check_id = ? FOR UPDATE;")
+        .bind(check_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+    match found {
+        None => Err(AppErrors::InvalidInput("That check no longer exists".to_string())),
+        Some((_, status)) if status == ISSUED => Err(AppErrors::InvalidInput("That check is already marked as written".to_string())),
+        Some((amount, _)) => Ok(amount),
+    }
+}
+
+/// Marks an allocated check as written. The day it is written on must not push that day over the limit.
+pub async fn issue_check(
+    pool: &MySqlPool,
+    today: NaiveDate,
+    check_id: i32,
+    check_number: &str,
+    issued_date: NaiveDate,
+    check_due_date: Option<NaiveDate>,
+) -> Result<(), AppErrors> {
+    let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
+    let number = check_number.trim();
+    if number.is_empty() {
+        return Err(invalid("Enter the check number"));
+    }
+    if number.chars().count() > CHECK_NUMBER_MAX {
+        return Err(invalid("The check number is too long (30 characters at most)"));
+    }
+    if issued_date > today {
+        return Err(invalid("The day a check was written cannot be in the future"));
+    }
+    if check_due_date.is_some_and(|due| due < issued_date) {
+        return Err(invalid("The check due date cannot be before the day it was written"));
+    }
+
+    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+    let limit = read_limit_locked(&mut *tx).await?;
+    let amount = lock_allocated_check(&mut *tx, check_id).await?;
+    let already = day_check_total(&mut *tx, issued_date, check_id).await?;
+    if already + amount > limit {
+        return Err(limit_error(issued_date, already, amount, limit));
+    }
+
+    sqlx::query("
+            UPDATE Expense_Checks
+            SET status = 'ISSUED', check_number = ?, issued_date = ?, check_due_date = ?
+            WHERE check_id = ?;
+        ")
+        .bind(number)
+        .bind(issued_date)
+        .bind(check_due_date)
+        .bind(check_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
@@ -249,21 +449,80 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
     Ok(())
 }
 
-pub async fn expenses_on(pool: &MySqlPool, date: NaiveDate) -> Result<ExpensesDay, AppErrors> {
-    let expenses = sqlx::query_as::<_, ExpenseRow>("
-            SELECT e.exp_id, e.name, e.price, e.note, TIME_FORMAT(e.exp_time, '%H:%i') AS exp_time,
-                   COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS added_by,
-                   e.payment_method, e.check_issued_date, e.check_due_date,
-                   e.exp_date, e.company, e.invoice_number, e.check_number
-            FROM Expens e
-            LEFT JOIN Users u ON u.user_id = e.user_id
-            WHERE e.exp_date = ?
-            ORDER BY e.exp_time DESC, e.exp_id DESC;
+/// Moves an allocated check to another planned day, if that day still has room under the limit.
+pub async fn move_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, planned_date: NaiveDate) -> Result<(), AppErrors> {
+    if planned_date < today {
+        return Err(AppErrors::InvalidInput("A check cannot be planned for a day that has already passed".to_string()));
+    }
+
+    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+    let limit = read_limit_locked(&mut *tx).await?;
+    let amount = lock_allocated_check(&mut *tx, check_id).await?;
+    let already = day_check_total(&mut *tx, planned_date, check_id).await?;
+    if already + amount > limit {
+        return Err(limit_error(planned_date, already, amount, limit));
+    }
+
+    sqlx::query("UPDATE Expense_Checks SET planned_date = ? WHERE check_id = ?;")
+        .bind(planned_date)
+        .bind(check_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+
+    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
+    Ok(())
+}
+
+/// The columns and joins shared by the day and month lists. A macro (not a `const`) so it can be
+/// glued to the rest of each query at compile time: sqlx only accepts SQL that is a string literal.
+macro_rules! expense_select {
+    () => {
+        "
+    SELECT e.exp_id, e.name, e.price, e.note, TIME_FORMAT(e.exp_time, '%H:%i') AS exp_time,
+           COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS added_by,
+           e.payment_method, e.exp_date, e.company, e.invoice_number,
+           e.credit_period_days, e.due_date
+    FROM Expens e
+    LEFT JOIN Users u ON u.user_id = e.user_id"
+    };
+}
+
+/// Fills in `checks` for every expense recorded from `start` up to (not including) `end`.
+async fn attach_checks(pool: &MySqlPool, expenses: &mut [ExpenseRow], start: NaiveDate, end: NaiveDate) -> Result<(), AppErrors> {
+    let checks = sqlx::query_as::<_, ExpenseCheck>("
+            SELECT c.check_id, c.exp_id, c.amount, c.planned_date, c.status,
+                   c.check_number, c.issued_date, c.check_due_date
+            FROM Expense_Checks c
+            JOIN Expens e ON e.exp_id = c.exp_id
+            WHERE e.exp_date >= ? AND e.exp_date < ?
+            ORDER BY c.planned_date ASC, c.check_id ASC;
         ")
+        .bind(start)
+        .bind(end)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+
+    let mut by_expense: HashMap<i32, Vec<ExpenseCheck>> = HashMap::new();
+    for check in checks {
+        by_expense.entry(check.exp_id).or_default().push(check);
+    }
+    for expense in expenses.iter_mut() {
+        expense.checks = by_expense.remove(&expense.exp_id).unwrap_or_default();
+    }
+    Ok(())
+}
+
+pub async fn expenses_on(pool: &MySqlPool, date: NaiveDate) -> Result<ExpensesDay, AppErrors> {
+    let mut expenses = sqlx::query_as::<_, ExpenseRow>(concat!(expense_select!(), " WHERE e.exp_date = ? ORDER BY e.exp_time DESC, e.exp_id DESC;"))
         .bind(date)
         .fetch_all(pool)
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+
+    let next_day = date.succ_opt().ok_or_else(|| AppErrors::InvalidInput("That day is not valid".to_string()))?;
+    attach_checks(pool, &mut expenses, date, next_day).await?;
 
     let total = expenses.iter().fold(Decimal::ZERO, |sum, e| sum + e.price);
     Ok(ExpensesDay { date: date.to_string(), total, expenses })
@@ -284,26 +543,20 @@ fn month_bounds(date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErrors> {
 /// Every expense of the month containing `date`, oldest first (like a ledger).
 pub async fn expenses_in_month(pool: &MySqlPool, date: NaiveDate) -> Result<ExpensesMonth, AppErrors> {
     let (start, next) = month_bounds(date)?;
-    let expenses = sqlx::query_as::<_, ExpenseRow>("
-            SELECT e.exp_id, e.name, e.price, e.note, TIME_FORMAT(e.exp_time, '%H:%i') AS exp_time,
-                   COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS added_by,
-                   e.payment_method, e.check_issued_date, e.check_due_date,
-                   e.exp_date, e.company, e.invoice_number, e.check_number
-            FROM Expens e
-            LEFT JOIN Users u ON u.user_id = e.user_id
-            WHERE e.exp_date >= ? AND e.exp_date < ?
-            ORDER BY e.exp_date ASC, e.exp_time ASC, e.exp_id ASC;
-        ")
+    let mut expenses = sqlx::query_as::<_, ExpenseRow>(concat!(expense_select!(), " WHERE e.exp_date >= ? AND e.exp_date < ? ORDER BY e.exp_date ASC, e.exp_time ASC, e.exp_id ASC;"))
         .bind(start)
         .bind(next)
         .fetch_all(pool)
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
 
+    attach_checks(pool, &mut expenses, start, next).await?;
+
     let total = expenses.iter().fold(Decimal::ZERO, |sum, e| sum + e.price);
     Ok(ExpensesMonth { year: start.year(), month: start.month(), total, expenses })
 }
 
+/// Removes one of today's expenses. Its checks go with it (`ON DELETE CASCADE`).
 pub async fn remove_expense(pool: &MySqlPool, exp_id: i32, today: NaiveDate) -> Result<(), AppErrors> {
     let res = sqlx::query("DELETE FROM Expens WHERE exp_id = ? AND exp_date = ?;")
         .bind(exp_id)
@@ -325,18 +578,28 @@ mod tests {
     use super::*;
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate { NaiveDate::from_ymd_opt(y, m, d).unwrap() }
+    fn today() -> NaiveDate { date(2026, 12, 16) }
+    fn money(cents: i64) -> Decimal { Decimal::new(cents, 2) }
 
     fn cash() -> NewExpense {
         NewExpense {
-            name: "Printer paper".into(), price: Decimal::new(125000, 2), note: None, payment_method: "CASH".into(),
-            check_issued_date: None, check_due_date: None, company: None, invoice_number: None, check_number: None,
+            name: "Electricity bill".into(), price: money(125_000_00), note: None, payment_method: "CASH".into(),
+            company: None, invoice_number: None, credit_period_days: None, checks: vec![],
         }
     }
 
-    fn check() -> NewExpense {
+    fn check_of(cents: i64, day: NaiveDate) -> NewCheck { NewCheck { amount: money(cents), planned_date: day } }
+
+    /// Rs. 125,000 paid as 40,000 + 40,000 + 45,000 on three different days.
+    fn by_check() -> NewExpense {
         NewExpense {
-            payment_method: "CHECK".into(), check_issued_date: Some(date(2026, 12, 14)), check_due_date: Some(date(2027, 1, 14)),
-            check_number: Some("004512".into()), company: Some("Abc Pharma".into()), invoice_number: Some("INV-77".into()), ..cash()
+            payment_method: "CHECK".into(), company: Some("Abc Pharma".into()), invoice_number: Some("INV-77".into()),
+            checks: vec![
+                check_of(40_000_00, date(2026, 12, 16)),
+                check_of(40_000_00, date(2026, 12, 18)),
+                check_of(45_000_00, date(2026, 12, 21)),
+            ],
+            ..cash()
         }
     }
 
@@ -346,35 +609,73 @@ mod tests {
 
     #[test]
     fn a_plain_cash_expense_is_fine_and_optional_text_is_cleaned() {
-        let clean = validate(&NewExpense { company: Some("   ".into()), invoice_number: Some("  A-1  ".into()), ..cash() }).unwrap();
+        let clean = validate(&NewExpense { company: Some("   ".into()), invoice_number: Some("  A-1  ".into()), ..cash() }, today()).unwrap();
         assert_eq!(clean.company, None);
         assert_eq!(clean.invoice_number.as_deref(), Some("A-1"));
-        assert_eq!(clean.check_number, None);
+        assert_eq!(clean.credit_period_days, None);
+        assert_eq!(clean.due_date, None);
     }
 
     #[test]
-    fn a_check_needs_its_number_and_both_dates() {
-        let clean = validate(&check()).unwrap();
-        assert_eq!(clean.check_number.as_deref(), Some("004512"));
-        assert_eq!(message(validate(&NewExpense { check_number: Some("  ".into()), ..check() })), "Enter the check number");
-        assert_eq!(message(validate(&NewExpense { check_issued_date: None, ..check() })), "Select the check issued date");
-        assert_eq!(message(validate(&NewExpense { check_due_date: None, ..check() })), "Select the check due date");
-        assert_eq!(message(validate(&NewExpense { check_due_date: Some(date(2026, 12, 1)), ..check() })),
-                   "Check due date cannot be before the issued date");
+    fn the_due_date_is_today_plus_the_credit_period() {
+        let clean = validate(&NewExpense { credit_period_days: Some(60), ..cash() }, today()).unwrap();
+        assert_eq!(clean.due_date, Some(date(2027, 2, 14)));
+        let same_day = validate(&NewExpense { credit_period_days: Some(0), ..cash() }, today()).unwrap();
+        assert_eq!(same_day.due_date, Some(today()));
+        assert_eq!(message(validate(&NewExpense { credit_period_days: Some(3651), ..cash() }, today())),
+                   "The credit period can be 3650 days at most");
     }
 
     #[test]
-    fn cash_cannot_carry_check_details() {
-        assert_eq!(message(validate(&NewExpense { check_number: Some("1".into()), ..cash() })), "Cash expenses cannot include check details");
-        assert_eq!(message(validate(&NewExpense { check_issued_date: Some(date(2026, 12, 14)), ..cash() })), "Cash expenses cannot include check details");
+    fn a_check_expense_split_into_checks_that_add_up_is_fine() {
+        assert!(validate(&by_check(), today()).is_ok());
+        // a single check for the whole amount is fine too
+        let single = NewExpense { checks: vec![check_of(125_000_00, today())], ..by_check() };
+        assert!(validate(&single, today()).is_ok());
+    }
+
+    #[test]
+    fn the_checks_must_add_up_to_the_amount() {
+        let short = NewExpense { checks: vec![check_of(40_000_00, today()), check_of(40_000_00, today())], ..by_check() };
+        assert_eq!(message(validate(&short, today())), "The checks must add up to the amount: Rs. 80000.00 allocated, Rs. 125000.00 needed");
+        let over = NewExpense { checks: vec![check_of(125_000_01, today())], ..by_check() };
+        assert!(message(validate(&over, today())).starts_with("The checks must add up"));
+        assert_eq!(message(validate(&NewExpense { checks: vec![], ..by_check() }, today())), "Add at least one check");
+    }
+
+    #[test]
+    fn each_check_needs_a_positive_amount_and_a_day_that_has_not_passed() {
+        let zero = NewExpense { checks: vec![check_of(0, today()), check_of(125_000_00, today())], ..by_check() };
+        assert_eq!(message(validate(&zero, today())), "A check amount must be more than 0");
+        let past = NewExpense { checks: vec![check_of(125_000_00, date(2026, 12, 15))], ..by_check() };
+        assert_eq!(message(validate(&past, today())), "A check cannot be planned for a day that has already passed");
+    }
+
+    #[test]
+    fn cash_cannot_carry_checks() {
+        let cash_with_checks = NewExpense { checks: vec![check_of(125_000_00, today())], ..cash() };
+        assert_eq!(message(validate(&cash_with_checks, today())), "Cash expenses cannot have checks");
+    }
+
+    #[test]
+    fn the_amount_and_name_are_validated() {
+        assert_eq!(message(validate(&NewExpense { name: "  ".into(), ..cash() }, today())), "Enter the bill type");
+        assert_eq!(message(validate(&NewExpense { price: money(0), ..cash() }, today())), "Amount must be more than 0");
+        assert_eq!(message(validate(&NewExpense { price: Decimal::new(1_001, 3), ..cash() }, today())), "Amount can have at most 2 decimal places");
+        assert_eq!(message(validate(&NewExpense { payment_method: "CARD".into(), ..cash() }, today())), "Select Cash or Check as the payment method");
     }
 
     #[test]
     fn long_text_is_refused_with_the_field_name() {
-        assert_eq!(message(validate(&NewExpense { company: Some("x".repeat(151)), ..cash() })), "The company name is too long (150 characters at most)");
-        assert_eq!(message(validate(&NewExpense { invoice_number: Some("x".repeat(51)), ..cash() })), "The invoice number is too long (50 characters at most)");
-        assert_eq!(message(validate(&NewExpense { check_number: Some("x".repeat(31)), ..check() })), "The check number is too long (30 characters at most)");
-        assert!(validate(&NewExpense { company: Some("x".repeat(150)), ..cash() }).is_ok());
+        assert_eq!(message(validate(&NewExpense { company: Some("x".repeat(151)), ..cash() }, today())), "The company name is too long (150 characters at most)");
+        assert_eq!(message(validate(&NewExpense { invoice_number: Some("x".repeat(51)), ..cash() }, today())), "The invoice number is too long (50 characters at most)");
+        assert!(validate(&NewExpense { company: Some("x".repeat(150)), ..cash() }, today()).is_ok());
+    }
+
+    #[test]
+    fn the_limit_message_names_the_day_and_the_numbers() {
+        let AppErrors::InvalidInput(text) = limit_error(date(2026, 12, 18), money(130_000_00), money(40_000_00), money(160_000_00)) else { panic!("wrong error") };
+        assert_eq!(text, "Daily check limit exceeded for 18 Dec 2026. Already counted that day: Rs. 130000.00; this adds Rs. 40000.00; limit: Rs. 160000.00.");
     }
 
     #[test]
