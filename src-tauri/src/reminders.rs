@@ -6,10 +6,10 @@ use std::collections::HashSet;
 use chrono::{DateTime, Duration, Local, NaiveDate};
 use rust_decimal::Decimal;
 use sqlx::MySqlPool;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::session::{Session, require_admin};
+use crate::{error::AppErrors, session::{Session, require_admin}};
 
 /// Start reminding this many days before the planned day.
 const DAYS_BEFORE: i64 = 2;
@@ -116,4 +116,13 @@ pub fn start(app: AppHandle, pool: MySqlPool) {
             }
         }
     });
+}
+
+#[tauri::command]
+pub async fn count_due_checks(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<usize, AppErrors> {
+    require_admin(&session)?;
+    due_checks(pool.inner(), Local::now().date_naive())
+        .await
+        .map(|checks| checks.len())
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }

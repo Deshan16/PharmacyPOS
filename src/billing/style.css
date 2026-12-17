@@ -302,3 +302,28 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
     .drawer_icon { transition: none; }
 }
+
+.drawer_badge {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #e11d48;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+}
+
+#menu_btn { position: relative; }
+
+#menu_btn.has_alert::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #e11d48;
+}

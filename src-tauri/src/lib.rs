@@ -90,6 +90,7 @@ pub fn run() {
             expenses::add_expense_check,
             expenses::edit_expense_amount,
             receipts::get_recent_receipts,
+            reminders::count_due_checks,
         ])
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
