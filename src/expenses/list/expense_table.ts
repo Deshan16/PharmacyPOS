@@ -28,7 +28,7 @@ function billTypeCell(row: HTMLTableRowElement, expense: ExpenseRow): void {
             ? element("span", "pill pill_done", "Cash paid")
             : element("span", "pill pill_todo", "Cash to pay"));
     }
-    if (progress) line.appendChild(element("span", `pill pill_${progress.level}`, progress.text));
+    for (const label of progress ?? []) line.appendChild(element("span", `pill pill_${label.level}`, label.text));
     const left = unallocated(expense);
     if (left.gt(0)) line.appendChild(element("span", "pill pill_todo", `${formatMoney(left)} to allocate`));
     cell.appendChild(line);

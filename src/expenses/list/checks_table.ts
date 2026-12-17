@@ -31,11 +31,18 @@ function invalid(input: HTMLInputElement, message: string): never {
     throw message;
 }
 
-function statusPill(check: ExpenseCheck): HTMLElement {
-    if (check.handed_over_date) return element("span", "pill pill_done", "Issued");
-    return check.status === "ISSUED"
-        ? element("span", "pill pill_partial", "Written")
-        : element("span", "pill pill_todo", "To write");
+/** Two labels side by side: written or not, then issued to the company or not. */
+function statusPills(check: ExpenseCheck): HTMLElement {
+    const box = element("div", "status_pills");
+    box.append(
+        check.status === "ISSUED"
+            ? element("span", "pill pill_written", "Written")
+            : element("span", "pill pill_todo", "To write"),
+        check.handed_over_date
+            ? element("span", "pill pill_done", "Issued")
+            : element("span", "pill pill_pending", "Not issued"),
+    );
+    return box;
 }
 
 function dateCell(row: HTMLTableRowElement, value: string | null): void {
@@ -194,7 +201,7 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
         const mode = checkEdit?.checkId === check.check_id ? checkEdit.mode : null;
 
         textCell(row, formatMoney(new Decimal(check.amount)), "num");
-        row.insertCell().appendChild(statusPill(check));
+        row.insertCell().appendChild(statusPills(check));
         // The order of these three calls is the order of the columns.
         const move = plannedCell(row, check, mode);
         const issue = writtenCells(row, check, mode);

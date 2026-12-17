@@ -3,19 +3,33 @@
 import Decimal from "decimal.js";
 import type { ExpenseRow } from "./types";
 
-/** What to show next to a check expense's name: how many of its checks are written. */
-export function checkProgress(expense: ExpenseRow): { text: string, level: "todo" | "partial" | "done" } | null {
-    if (expense.payment_method !== "CHECK") return null;
+export interface Label {
+    text: string,
+    /** Picks the colour: `.pill_<level>` in style.css. */
+    level: "todo" | "written" | "pending" | "done",
+}
+
+/** The two labels next to a check expense's name: how far writing has got, and how far issuing has. */
+export function checkProgress(expense: ExpenseRow): [writing: Label, issuing: Label] | null {
     const total = expense.checks.length;
+    if (expense.payment_method !== "CHECK" || total === 0) return null;
     const written = expense.checks.filter((c) => c.status === "ISSUED").length;
-    if (total === 0) return null;
-    if (written === total && unallocated(expense).gt(0)) return { text: `${written} written`, level: "partial" };
-    if (written === 0) return { text: total > 1 ? `${total} checks to write` : "Check to write", level: "todo" };
-    if (written < total) return { text: `${written} of ${total} checks written`, level: "partial" };
     const issued = expense.checks.filter((c) => c.handed_over_date !== null).length;
-    if (issued === total) return { text: total > 1 ? "All checks issued" : "Check issued", level: "done" };
-    if (issued > 0) return { text: `${issued} of ${total} checks issued`, level: "partial" };
-    return { text: total > 1 ? "All checks written" : "Check written", level: "partial" };
+    const covered = unallocated(expense).lte(0);   // no part of the amount is still without a check
+
+    let writing: Label;
+    if (written === 0) writing = { text: total > 1 ? `${total} checks to write` : "To write", level: "todo" };
+    else if (written < total) writing = { text: `${written} of ${total} written`, level: "todo" };
+    else if (!covered) writing = { text: `${written} written`, level: "written" };
+    else writing = { text: total > 1 ? "All written" : "Written", level: "written" };
+
+    let issuing: Label;
+    if (issued === 0) issuing = { text: "Not issued", level: "pending" };
+    else if (issued < total) issuing = { text: `${issued} of ${total} issued`, level: "pending" };
+    else if (!covered) issuing = { text: `${issued} issued`, level: "pending" };
+    else issuing = { text: total > 1 ? "All issued" : "Issued", level: "done" };
+
+    return [writing, issuing];
 }
 
 /** How much of a check expense has no check yet. */

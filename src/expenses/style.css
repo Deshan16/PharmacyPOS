@@ -160,7 +160,9 @@ td { vertical-align: top; }
 
 .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .pill_todo { color: var(--expiring-edge); background: var(--expiring-fill); border-color: rgba(245,176,66,0.35); }
-.pill_partial { color: var(--low-stock-edge); background: var(--low-stock-fill); border-color: rgba(34,211,238,0.35); }
+.pill_written { color: var(--low-stock-edge); background: var(--low-stock-fill); border-color: rgba(34,211,238,0.35); }
+.pill_pending { color: #fb7185; background: rgba(251,113,133,0.12); border-color: rgba(251,113,133,0.35); }
+.status_pills { display: flex; gap: 6px; }
 .pill_done { color: var(--success); background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.35); }
 
 .detail_row > td { padding: 0; background: rgba(5,6,10,0.35); }

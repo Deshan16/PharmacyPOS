@@ -10,6 +10,7 @@ mod session;
 mod utility;
 mod expenses;
 mod receipts;
+mod reminders;
 use sqlx::mysql::MySqlPoolOptions;
 use tauri::Manager;
 use std::io::Write;
@@ -19,6 +20,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
             std::fs::create_dir_all(&log_dir)?;
@@ -48,6 +50,7 @@ pub fn run() {
                 Err(e) => eprintln!("Deactivate Failed {:?}", e)
             }
             app.manage(session::Session(std::sync::Mutex::new(None)));
+            reminders::start(app.handle().clone(), pool.clone());
             app.manage(pool);
             Ok(())
         })
