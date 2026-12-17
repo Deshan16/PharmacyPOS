@@ -152,6 +152,7 @@
 
 /* ---------- bar chart ---------- */
 .chart {
+    flex: 1;
     position: relative;
     display: flex;
     gap: 8px;
