@@ -50,6 +50,7 @@ const profitCashExpenses = mustGet<HTMLSpanElement>("#profit_cash_expenses");
 const profitCheques = mustGet<HTMLSpanElement>("#profit_cheques");
 const profitChart = mustGet<HTMLDivElement>("#profit_chart");
 const profitChartTitle = mustGet<HTMLSpanElement>("#profit_chart_title");
+const profitLegend = mustGet<HTMLDivElement>(".profit_legend");
 const calcSales = mustGet<HTMLSpanElement>("#calc_sales");
 const calcCash = mustGet<HTMLSpanElement>("#calc_cash");
 const calcCheques = mustGet<HTMLSpanElement>("#calc_cheques");
@@ -272,8 +273,15 @@ function renderProfit(summary: ProfitSummary): void {
     animateNumber(calcNet, net, formatMoney);
     calcNetRow.classList.toggle("negative", net.isNegative());
     
-    profitChartTitle.textContent = range === "daily" ? "Net profit, last 7 days" : range === "yearly" ? "Net profit by month" : "Net profit by day";
-    renderProfitChart(summary.buckets);
+    profitChart.classList.toggle("breakdown", range === "daily");
+    profitLegend.hidden = range === "daily";           // the daily bars are labelled, so no key is needed
+    if (range === "daily") {
+        profitChartTitle.textContent = "Daily breakdown";
+        renderBreakdownChart(new Decimal(summary.total_sales), new Decimal(summary.cash_expenses), new Decimal(summary.cheques_due), net);
+    } else {
+        profitChartTitle.textContent = range === "yearly" ? "Net profit by month" : "Net profit by day";
+        renderProfitChart(summary.buckets);
+    }
 }
 
 /**
@@ -323,6 +331,69 @@ function renderProfitChart(buckets: ProfitBucket[]): void {
     void profitChart.offsetHeight;
     fills.forEach(({ fill, percent }) => fill.style.setProperty("--h", `${percent}%`));
     profitChart.scrollLeft = profitChart.scrollWidth;      // open on the most recent bars
+}
+
+/**
+ * Draws one day as a waterfall: total sales, then the cash expenses and the cheques due
+ * stepping down from it, ending at the net profit (green above zero, red below).
+ *
+ * @param sales - Total sales of the day.
+ * @param cash - Cash expenses paid that day.
+ * @param cheques - Cheques falling due that day.
+ * @param net - `sales - cash - cheques`.
+ */
+function renderBreakdownChart(sales: Decimal, cash: Decimal, cheques: Decimal, net: Decimal): void {
+    profitChart.innerHTML = "";
+    profitChart.classList.remove("scrollable");
+    const afterCash = sales.minus(cash);
+    const zero = new Decimal(0);
+    // each bar spans from one value to another: sales and net start at zero, the expenses float
+    const steps = [
+        { label: "Sales", cls: "c-sales", from: zero, to: sales, value: sales },
+        { label: "Cash expenses", cls: "c-cash", from: sales, to: afterCash, value: cash },
+        { label: "Cheques due", cls: "c-cheque", from: afterCash, to: net, value: cheques },
+        { label: "Net profit", cls: net.isNegative() ? "c-loss" : "c-profit", from: zero, to: net, value: net },
+    ];
+    const values = steps.flatMap((step) => [step.from, step.to]);
+    const top = values.reduce((m, v) => Decimal.max(m, v), zero);
+    const bottom = values.reduce((m, v) => Decimal.min(m, v), zero);
+    const span = top.minus(bottom);
+    const fromTop = (v: Decimal) => (span.isZero() ? 100 : top.minus(v).div(span).times(100).toNumber());   // % from the top
+    const fills: { fill: HTMLDivElement, height: number }[] = [];
+    
+    steps.forEach((step, i) => {
+        const bar = document.createElement("div");
+        bar.className = "pbar";
+        bar.title = `${step.label}: ${formatMoney(step.value)}`;
+        
+        const track = document.createElement("div");
+        track.className = "pbar_track";
+        track.style.setProperty("--zero", `${fromTop(zero)}%`);
+        
+        const upper = Decimal.max(step.from, step.to);
+        const lower = Decimal.min(step.from, step.to);
+        const fill = document.createElement("div");
+        fill.className = `pbar_fill float ${step.cls}`;
+        fill.style.setProperty("--top", `${fromTop(upper)}%`);
+        fill.style.setProperty("--h", "0%");
+        fill.style.setProperty("--d", reducedMotion ? "0ms" : `${i * 90}ms`);
+        fills.push({ fill, height: fromTop(lower) - fromTop(upper) });
+        
+        const label = document.createElement("span");
+        label.className = "pbar_label";
+        label.textContent = step.label;
+        const amount = document.createElement("span");
+        amount.className = "pbar_value";
+        amount.textContent = formatMoney(step.value);
+        
+        track.appendChild(fill);
+        bar.append(track, label, amount);
+        profitChart.appendChild(bar);
+    });
+    
+    void profitChart.offsetHeight;
+    fills.forEach(({ fill, height }) => fill.style.setProperty("--h", `${height}%`));
+    profitChart.scrollLeft = 0;
 }
 
 /**

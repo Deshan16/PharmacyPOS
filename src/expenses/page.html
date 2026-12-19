@@ -46,6 +46,27 @@
             </div>
             <p class="owed_note" id="day_owed" hidden></p>
 
+            <section class="check_limit_card">
+                <div class="check_limit_info">
+                    <span class="stat_label">Daily cheque limit</span>
+                    <span class="check_limit_value" id="daily_check_limit_display">Rs. 160,000.00</span>
+                    <small id="daily_check_limit_note">Maximum total value of cheques issued per day</small>
+                </div>
+                <form class="limit_form" id="limit_form" novalidate>
+                    <label class="field">
+                        <span>Limit (Rs.)</span>
+                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00" disabled>
+                        <small class="field_error" id="err_limit" hidden></small>
+                    </label>
+                    <div class="limit_actions">
+                        <button type="button" class="btn" id="edit_limit">Edit limit</button>
+                        <button type="submit" class="btn btn_primary" id="save_limit" hidden>Save limit</button>
+                        <button type="button" class="btn" id="cancel_limit" hidden>Cancel</button>
+                    </div>
+                    <small class="limit_msg" id="limit_msg" hidden></small>
+                </form>
+            </section>
+
             <section class="owed_card" id="owed_card" hidden>
                 <div class="checks_head">
                     <h3 class="alloc_title">Cash to pay</h3>
@@ -64,7 +85,7 @@
 
             <section class="owed_card" id="unalloc_card" hidden>
                 <div class="checks_head">
-                    <h3 class="alloc_title">Checks still to allocate</h3>
+                    <h3 class="alloc_title">Cheques still to allocate</h3>
                     <small class="alloc_summary" id="unalloc_total"></small>
                 </div>
                 <div class="checks_scroll">
@@ -75,27 +96,6 @@
                         <tbody id="unalloc_body"></tbody>
                     </table>
                 </div>
-            </section>
-
-            <section class="check_limit_card">
-                <div class="check_limit_info">
-                    <span class="stat_label">Daily check limit</span>
-                    <span class="check_limit_value" id="daily_check_limit_display">Rs. 160,000.00</span>
-                    <small id="daily_check_limit_note">Maximum total value of checks issued per day</small>
-                </div>
-                <form class="limit_form" id="limit_form" novalidate>
-                    <label class="field">
-                        <span>Limit (Rs.)</span>
-                        <input type="text" id="daily_check_limit_input" inputmode="decimal" placeholder="160000.00" disabled>
-                        <small class="field_error" id="err_limit" hidden></small>
-                    </label>
-                    <div class="limit_actions">
-                        <button type="button" class="btn" id="edit_limit">Edit limit</button>
-                        <button type="submit" class="btn btn_primary" id="save_limit" hidden>Save limit</button>
-                        <button type="button" class="btn" id="cancel_limit" hidden>Cancel</button>
-                    </div>
-                    <small class="limit_msg" id="limit_msg" hidden></small>
-                </form>
             </section>
 
             <div class="table_box">
@@ -113,7 +113,7 @@
                     <tbody id="expenses_body"></tbody>
                 </table>
                 <p class="empty" id="expenses_empty" hidden>No expenses recorded for this day.</p>
-                <p class="table_hint" id="expenses_hint" hidden>Click an expense to see its details and checks.</p>
+                <p class="table_hint" id="expenses_hint" hidden>Click an expense to see its details and cheques.</p>
             </div>
         </section>
 
@@ -269,7 +269,7 @@
                 <span>Paid by</span>
                 <select id="exp_payment_method">
                     <option value="CASH">Cash</option>
-                    <option value="CHECK">Check</option>
+                    <option value="CHECK">Cheque</option>
                 </select>
             </label>
 
@@ -290,14 +290,14 @@
 
             <div class="check_fields" id="check_fields" hidden>
                 <div class="alloc_head">
-                    <span class="alloc_title">Checks to write <em>(you can add more later)</em></span>
+                    <span class="alloc_title">Cheques to write <em>(you can add more later)</em></span>
                     <small class="alloc_summary" id="alloc_summary"></small>
                 </div>
                 <div class="alloc_rows" id="alloc_rows"></div>
-                <button type="button" class="btn" id="add_alloc">+ Add check</button>
+                <button type="button" class="btn" id="add_alloc">+ Add cheque</button>
                 <small class="field_error" id="err_alloc" hidden></small>
-                <p class="check_limit_hint" id="check_limit_hint">Daily check limit: Rs. 160,000.00</p>
-                <p class="check_limit_hint">Check numbers are entered later, when each check is written.</p>
+                <p class="check_limit_hint" id="check_limit_hint">Daily cheque limit: Rs. 160,000.00</p>
+                <p class="check_limit_hint">Cheque numbers are entered later, when each cheque is written.</p>
             </div>
 
             <label class="field">

@@ -277,13 +277,13 @@ pub async fn get_expense_settings(pool: State<'_, MySqlPool>, session: State<'_,
 pub async fn update_daily_check_limit(pool: State<'_, MySqlPool>, session: State<'_, Session>, limit: Decimal) -> Result<(), AppErrors> {
     require_admin(&session)?;
     if limit <= Decimal::ZERO {
-        return Err(AppErrors::InvalidInput("The daily check limit must be more than 0".to_string()));
+        return Err(AppErrors::InvalidInput("The daily cheque limit must be more than 0".to_string()));
     }
     if limit.normalize().scale() > 2 {
         return Err(AppErrors::InvalidInput("The limit can have at most 2 decimal places".to_string()));
     }
     if limit > Decimal::new(9_999_999_999, 2) {
-        return Err(AppErrors::InvalidInput("The daily check limit is too large".to_string()));
+        return Err(AppErrors::InvalidInput("The daily cheque limit is too large".to_string()));
     }
 
     sqlx::query("UPDATE AppSettings SET setting_value = ? WHERE setting_key = 'daily_check_limit';")
@@ -340,7 +340,7 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
     }
     check_amount(expense.price, "Amount")?;
     if expense.payment_method != "CASH" && expense.payment_method != "CHECK" {
-        return Err(invalid("Select Cash or Check as the payment method"));
+        return Err(invalid("Select Cash or Cheque as the payment method"));
     }
 
     let company = clean_optional(&expense.company, COMPANY_MAX, "The company name")?;
@@ -370,24 +370,24 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
 
     if expense.payment_method == "CHECK" {
         if expense.checks.len() > CHECKS_MAX {
-            return Err(AppErrors::InvalidInput(format!("An expense can be split into {CHECKS_MAX} checks at most")));
+            return Err(AppErrors::InvalidInput(format!("An expense can be split into {CHECKS_MAX} cheques at most")));
         }
         let mut allocated = Decimal::ZERO;
         for check in &expense.checks {
-            check_amount(check.amount, "A check amount")?;
+            check_amount(check.amount, "A cheque amount")?;
             if check.planned_date < today {
-                return Err(invalid("A check cannot be planned for a day that has already passed"));
+                return Err(invalid("A cheque cannot be planned for a day that has already passed"));
             }
             allocated += check.amount;
         }
         if allocated > expense.price {
             return Err(AppErrors::InvalidInput(format!(
-                "The checks add up to more than the amount: Rs. {:.2} allocated, Rs. {:.2} total",
+                "The cheques add up to more than the amount: Rs. {:.2} allocated, Rs. {:.2} total",
                 allocated, expense.price
             )));
         }
     } else if !expense.checks.is_empty() {
-        return Err(invalid("Cash expenses cannot have checks"));
+        return Err(invalid("Cash expenses cannot have cheques"));
     }
 
     if let Some(pay_date) = expense.cash_pay_date {
@@ -432,7 +432,7 @@ async fn day_check_total(conn: &mut sqlx::MySqlConnection, day: NaiveDate, skip_
 
 fn limit_error(day: NaiveDate, already: Decimal, adding: Decimal, limit: Decimal) -> AppErrors {
     AppErrors::InvalidInput(format!(
-        "Daily check limit exceeded for {}. Already counted that day: Rs. {:.2}; this adds Rs. {:.2}; limit: Rs. {:.2}.",
+        "Daily cheque limit exceeded for {}. Already counted that day: Rs. {:.2}; this adds Rs. {:.2}; limit: Rs. {:.2}.",
         day.format("%d %b %Y"), already, adding, limit
     ))
 }
@@ -502,8 +502,8 @@ async fn lock_allocated_check(conn: &mut sqlx::MySqlConnection, check_id: i32) -
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     match found {
-        None => Err(AppErrors::InvalidInput("That check no longer exists".to_string())),
-        Some((_, status)) if status == ISSUED => Err(AppErrors::InvalidInput("That check is already marked as written".to_string())),
+        None => Err(AppErrors::InvalidInput("That cheque no longer exists".to_string())),
+        Some((_, status)) if status == ISSUED => Err(AppErrors::InvalidInput("That cheque is already marked as written".to_string())),
         Some((amount, _)) => Ok(amount),
     }
 }
@@ -513,16 +513,16 @@ pub async fn issue_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, chec
     let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
     let number = check_number.trim();
     if number.is_empty() {
-        return Err(invalid("Enter the check number"));
+        return Err(invalid("Enter the cheque number"));
     }
     if number.chars().count() > CHECK_NUMBER_MAX {
-        return Err(invalid("The check number is too long (30 characters at most)"));
+        return Err(invalid("The cheque number is too long (30 characters at most)"));
     }
     if issued_date > today {
-        return Err(invalid("The day a check was written cannot be in the future"));
+        return Err(invalid("The day a cheque was written cannot be in the future"));
     }
     if check_due_date.is_some_and(|due| due < issued_date) {
-        return Err(invalid("The check due date cannot be before the day it was written"));
+        return Err(invalid("The cheque due date cannot be before the day it was written"));
     }
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
@@ -561,16 +561,16 @@ fn validate_hand_over(
 ) -> Result<(), AppErrors> {
     let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
     if status != ISSUED {
-        return Err(invalid("Mark the check as written before issuing it"));
+        return Err(invalid("Mark the cheque as written before issuing it"));
     }
     if already.is_some() {
-        return Err(invalid("That check is already marked as issued"));
+        return Err(invalid("That cheque is already marked as issued"));
     }
     if handed_over_date > today {
-        return Err(invalid("The day a check was issued cannot be in the future"));
+        return Err(invalid("The day a cheque was issued cannot be in the future"));
     }
     if written_date.is_some_and(|written| handed_over_date < written) {
-        return Err(invalid("A check cannot be issued before the day it was written"));
+        return Err(invalid("A cheque cannot be issued before the day it was written"));
     }
     Ok(())
 }
@@ -584,7 +584,7 @@ pub async fn hand_over_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, 
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?
-        .ok_or_else(|| AppErrors::InvalidInput("That check no longer exists".to_string()))?;
+        .ok_or_else(|| AppErrors::InvalidInput("That cheque no longer exists".to_string()))?;
     validate_hand_over(today, &status, written_date, already, handed_over_date)?;
 
     sqlx::query("UPDATE Expense_Checks SET handed_over_date = ? WHERE check_id = ?;")
@@ -600,7 +600,7 @@ pub async fn hand_over_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, 
 /// Moves an allocated check to another planned day, if that day still has room under the limit.
 pub async fn move_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, planned_date: NaiveDate) -> Result<(), AppErrors> {
     if planned_date < today {
-        return Err(AppErrors::InvalidInput("A check cannot be planned for a day that has already passed".to_string()));
+        return Err(AppErrors::InvalidInput("A cheque cannot be planned for a day that has already passed".to_string()));
     }
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
@@ -804,19 +804,19 @@ async fn lock_expense(conn: &mut sqlx::MySqlConnection, exp_id: i32) -> Result<(
 /// Allocates one more check to a check expense, within its remaining amount and the day's limit.
 pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: Decimal, planned_date: NaiveDate) -> Result<(), AppErrors> {
     let invalid = |msg: String| AppErrors::InvalidInput(msg);
-    check_amount(amount, "A check amount")?;
+    check_amount(amount, "A cheque amount")?;
     if planned_date < today {
-        return Err(invalid("A check cannot be planned for a day that has already passed".to_string()));
+        return Err(invalid("A cheque cannot be planned for a day that has already passed".to_string()));
     }
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     let limit = read_limit_locked(&mut *tx).await?;
     let (price, method, allocated, count) = lock_expense(&mut *tx, exp_id).await?;
     if method != "CHECK" {
-        return Err(invalid("Cash expenses cannot have checks".to_string()));
+        return Err(invalid("Cash expenses cannot have cheques".to_string()));
     }
     if count >= CHECKS_MAX as i64 {
-        return Err(invalid(format!("An expense can be split into {CHECKS_MAX} checks at most")));
+        return Err(invalid(format!("An expense can be split into {CHECKS_MAX} cheques at most")));
     }
     if allocated + amount > price {
         return Err(invalid(format!("Only Rs. {:.2} is left to allocate on this expense", price - allocated)));
@@ -842,7 +842,7 @@ pub async fn change_amount(pool: &MySqlPool, exp_id: i32, price: Decimal) -> Res
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     let (_, _, allocated, _) = lock_expense(&mut *tx, exp_id).await?;
     if price < allocated {
-        return Err(AppErrors::InvalidInput(format!("Rs. {:.2} is already allocated to checks; the amount cannot be less", allocated)));
+        return Err(AppErrors::InvalidInput(format!("Rs. {:.2} is already allocated to cheques; the amount cannot be less", allocated)));
     }
     sqlx::query("UPDATE Expens SET price = ? WHERE exp_id = ?;")
         .bind(price)
@@ -973,21 +973,21 @@ mod tests {
         assert!(validate(&NewExpense { checks: vec![], ..by_check() }, today()).is_ok());
         assert!(validate(&NewExpense { checks: vec![check_of(10_000_00, today())], ..by_check() }, today()).is_ok());
         let over = NewExpense { checks: vec![check_of(125_000_01, today())], ..by_check() };
-        assert!(message(validate(&over, today())).starts_with("The checks add up to more than the amount"));
+        assert!(message(validate(&over, today())).starts_with("The cheques add up to more than the amount"));
     }
 
     #[test]
     fn each_check_needs_a_positive_amount_and_a_day_that_has_not_passed() {
         let zero = NewExpense { checks: vec![check_of(0, today()), check_of(125_000_00, today())], ..by_check() };
-        assert_eq!(message(validate(&zero, today())), "A check amount must be more than 0");
+        assert_eq!(message(validate(&zero, today())), "A cheque amount must be more than 0");
         let past = NewExpense { checks: vec![check_of(125_000_00, date(2026, 12, 15))], ..by_check() };
-        assert_eq!(message(validate(&past, today())), "A check cannot be planned for a day that has already passed");
+        assert_eq!(message(validate(&past, today())), "A cheque cannot be planned for a day that has already passed");
     }
 
     #[test]
     fn cash_cannot_carry_checks() {
         let cash_with_checks = NewExpense { checks: vec![check_of(125_000_00, today())], ..cash() };
-        assert_eq!(message(validate(&cash_with_checks, today())), "Cash expenses cannot have checks");
+        assert_eq!(message(validate(&cash_with_checks, today())), "Cash expenses cannot have cheques");
     }
 
     #[test]
@@ -1005,7 +1005,7 @@ mod tests {
         assert_eq!(message(validate(&NewExpense { name: "  ".into(), ..cash() }, today())), "Enter the bill type");
         assert_eq!(message(validate(&NewExpense { price: money(0), ..cash() }, today())), "Amount must be more than 0");
         assert_eq!(message(validate(&NewExpense { price: Decimal::new(1_001, 3), ..cash() }, today())), "Amount can have at most 2 decimal places");
-        assert_eq!(message(validate(&NewExpense { payment_method: "CARD".into(), ..cash() }, today())), "Select Cash or Check as the payment method");
+        assert_eq!(message(validate(&NewExpense { payment_method: "CARD".into(), ..cash() }, today())), "Select Cash or Cheque as the payment method");
     }
 
     #[test]
@@ -1018,7 +1018,7 @@ mod tests {
     #[test]
     fn the_limit_message_names_the_day_and_the_numbers() {
         let AppErrors::InvalidInput(text) = limit_error(date(2026, 12, 18), money(130_000_00), money(40_000_00), money(160_000_00)) else { panic!("wrong error") };
-        assert_eq!(text, "Daily check limit exceeded for 18 Dec 2026. Already counted that day: Rs. 130000.00; this adds Rs. 40000.00; limit: Rs. 160000.00.");
+        assert_eq!(text, "Daily cheque limit exceeded for 18 Dec 2026. Already counted that day: Rs. 130000.00; this adds Rs. 40000.00; limit: Rs. 160000.00.");
     }
 
     #[test]

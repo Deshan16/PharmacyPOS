@@ -16,7 +16,7 @@ export function buildDetails(expense: ExpenseRow, onChange: () => Promise<void>)
     const box = element("div", "detail_box");
 
     const list = element("div", "detail_list");
-    detailItem(list, "Paid by", expense.payment_method === "CHECK" ? "Check" : "Cash");
+    detailItem(list, "Paid by", expense.payment_method === "CHECK" ? "Cheque" : "Cash");
     if (expense.cash_pay_date) {
         detailItem(list, "Pay on", formatIsoDay(expense.cash_pay_date));
         detailItem(list, "Paid on", expense.cash_paid_date ? formatIsoDay(expense.cash_paid_date) : "Not paid yet");

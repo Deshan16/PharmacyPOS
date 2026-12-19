@@ -18,7 +18,7 @@ export function checkProgress(expense: ExpenseRow): [writing: Label, issuing: La
     const covered = unallocated(expense).lte(0);   // no part of the amount is still without a check
 
     let writing: Label;
-    if (written === 0) writing = { text: total > 1 ? `${total} checks to write` : "To write", level: "todo" };
+    if (written === 0) writing = { text: total > 1 ? `${total} cheques to write` : "To write", level: "todo" };
     else if (written < total) writing = { text: `${written} of ${total} written`, level: "todo" };
     else if (!covered) writing = { text: `${written} written`, level: "written" };
     else writing = { text: total > 1 ? "All written" : "Written", level: "written" };

@@ -28,7 +28,7 @@ function showLimitMessage(text: string, isError: boolean): void {
 
 function renderLimit(): void {
     limitDisplay.textContent = formatMoney(dailyCheckLimit);
-    checkLimitHint.textContent = `Daily check limit: ${formatMoney(dailyCheckLimit)}`;
+    checkLimitHint.textContent = `Daily cheque limit: ${formatMoney(dailyCheckLimit)}`;
     limitInput.value = dailyCheckLimit.toFixed(2);
 }
 
@@ -92,7 +92,7 @@ export function initDailyLimit(): void {
 
         const limit = parseDecimal(limitInput.value);
         let problem: string | null = null;
-        if (limit === null) problem = "Enter the daily check limit";
+        if (limit === null) problem = "Enter the daily cheque limit";
         else if (limit.lte(0)) problem = "The limit must be more than 0";
         else if (limit.gt(PRICE_MAX)) problem = "The limit is too large";
         else if (limit.decimalPlaces() > 2) problem = "Use no more than 2 decimal places";
@@ -109,7 +109,7 @@ export function initDailyLimit(): void {
             dailyCheckLimit = limit;
             renderLimit();
             setLimitEditing(false);                      // saved: lock it again
-            showLimitMessage("Daily check limit updated", false);
+            showLimitMessage("Daily cheque limit updated", false);
         } catch (err) {
             showLimitMessage(String(err), true);         // stay unlocked so it can be fixed
         } finally {

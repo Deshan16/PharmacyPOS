@@ -423,8 +423,8 @@ pub struct ProfitSummary {
     pub cheques_due: Decimal,
     #[serde(with = "rust_decimal::serde::str")]
     pub net_profit: Decimal,
-    /// Chart bars. For `"daily"` these are the 7 days ending on the selected day, so a single
-    /// day still shows how it compares. The totals above are for the selected period only.
+    /// Chart bars: one per day (one per month for `"yearly"`). For `"daily"` there is a single
+    /// bucket, and the page draws the day as a breakdown from the totals above instead.
     pub buckets: Vec<ProfitBucket>,
 }
 
@@ -440,8 +440,6 @@ fn day_map(rows: Vec<(NaiveDate, Decimal)>) -> HashMap<NaiveDate, Decimal> {
 /// Builds the profit report for the period containing `date`.
 pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<ProfitSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
-    // the chart of a single day shows the 7 days up to it, so it never has just one bar
-    let chart_start = if range == "daily" { start - Days::new(6) } else { start };
     
     // all completed sales, whatever the payment method (cash + card + QR)
     let sales = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
@@ -450,7 +448,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
             WHERE order_date >= ? AND order_date < ? AND order_status = ?
             GROUP BY order_date;
         ")
-        .bind(chart_start).bind(end).bind(COMPLETE)
+        .bind(start).bind(end).bind(COMPLETE)
         .fetch_all(pool).await.map_err(db_err)?);
     
     // cash expenses count on the day the cash left the drawer: the day they were recorded,
@@ -465,7 +463,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
             WHERE d IS NOT NULL AND d >= ? AND d < ?
             GROUP BY d;
         ")
-        .bind(chart_start).bind(end)
+        .bind(start).bind(end)
         .fetch_all(pool).await.map_err(db_err)?);
     
     // written checks count on their due date
@@ -475,7 +473,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
             WHERE status = 'ISSUED' AND check_due_date >= ? AND check_due_date < ?
             GROUP BY check_due_date;
         ")
-        .bind(chart_start).bind(end)
+        .bind(start).bind(end)
         .fetch_all(pool).await.map_err(db_err)?);
     
     let zero = Decimal::ZERO;
@@ -509,7 +507,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
         }
     } else {
         let weekly = range == "weekly";
-        let mut day = chart_start;
+        let mut day = start;
         while day < end {
             let (s, c, q) = amounts(day);
             buckets.push(ProfitBucket {
@@ -521,7 +519,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
         }
     }
     
-    // headline totals: the selected period only
+    // headline totals
     let (mut total_sales, mut cash_expenses, mut cheques_due) = (zero, zero, zero);
     let mut day = start;
     while day < end {

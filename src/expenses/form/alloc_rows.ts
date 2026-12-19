@@ -81,7 +81,7 @@ function addAllocRow(amount: string, date: string): void {
     removeButton.type = "button";
     removeButton.className = "delete_btn alloc_remove";
     removeButton.textContent = "✕";
-    removeButton.setAttribute("aria-label", "Remove this check");
+    removeButton.setAttribute("aria-label", "Remove this cheque");
 
     root.append(amountLabel, dateLabel, removeButton);
     allocRowsBox.appendChild(root);

@@ -114,7 +114,7 @@ export interface ProfitSummary {
     cash_expenses: string,
     cheques_due: string,
     net_profit: string,
-    /** Chart bars. For `"daily"` these are the 7 days ending on the selected day. */
+    /** Chart bars: one per day (one per month for `"yearly"`). `"daily"` has a single bucket. */
     buckets: ProfitBucket[],
 }
 

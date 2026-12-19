@@ -87,10 +87,10 @@ function writtenCells(row: HTMLTableRowElement, check: ExpenseCheck, mode: Mode 
         save: () => {
             if (number.value.trim() === "") {
                 number.focus();
-                invalid(number, "Enter the check number");
+                invalid(number, "Enter the cheque number");
             }
-            if (!written.value) invalid(written, "Select the day the check was written");
-            if (due.value && due.value < written.value) invalid(due, "The check due date cannot be before the day it was written");
+            if (!written.value) invalid(written, "Select the day the cheque was written");
+            if (due.value && due.value < written.value) invalid(due, "The cheque due date cannot be before the day it was written");
             return issueExpenseCheck(check.check_id, number.value.trim(), written.value, due.value || null);
         },
     };
@@ -112,7 +112,7 @@ function handOverCell(row: HTMLTableRowElement, check: ExpenseCheck, mode: Mode 
         save: () => {
             const day = input.value;
             if (!day || day > toIso(new Date()) || (check.issued_date && day < check.issued_date)) {
-                invalid(input, "Pick a day from when the check was written up to today");
+                invalid(input, "Pick a day from when the cheque was written up to today");
             }
             return handOverExpenseCheck(check.check_id, day);
         },
@@ -172,13 +172,13 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
     const written = expense.checks.filter((c) => c.status === "ISSUED")
         .reduce((sum, c) => sum.plus(new Decimal(c.amount)), new Decimal(0));
     const head = element("div", "checks_head");
-    head.appendChild(element("span", "detail_label", "Checks"));
+    head.appendChild(element("span", "detail_label", "Cheques"));
     head.appendChild(element("small", "check_limit_hint", `${formatMoney(written)} of ${formatMoney(new Decimal(expense.price))} written`));
     box.appendChild(head);
     if (unallocated(expense).gt(0)) box.appendChild(addCheckControl(expense, onChange));
 
     if (expense.checks.length === 0) {
-        box.appendChild(element("p", "check_limit_hint", "No checks allocated yet."));
+        box.appendChild(element("p", "check_limit_hint", "No cheques allocated yet."));
         return;
     }
 
@@ -189,7 +189,7 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
     const wrap = element("div", "checks_scroll");
     const table = element("table", "checks_table");
     const headRow = table.createTHead().insertRow();
-    ["Amount", "Status", "Write on", "Check no.", "Written on", "Check due", "Issued on", ""].forEach((title, index) => {
+    ["Amount", "Status", "Write on", "Cheque no.", "Written on", "Cheque due", "Issued on", ""].forEach((title, index) => {
         headRow.appendChild(element("th", index === 0 ? "num" : "", title));
     });
     const body = table.createTBody();

@@ -10,7 +10,7 @@ import type { ExpenseRow } from "../types";
 export function addCheckControl(expense: ExpenseRow, onChange: () => Promise<void>): HTMLElement {
     const box = element("div", "add_check_form");
     const showButton = (): void => {
-        const open = smallButton("+ Add check", true);
+        const open = smallButton("+ Add cheque", true);
         open.addEventListener("click", showForm);
         box.replaceChildren(open);
     };
@@ -18,12 +18,12 @@ export function addCheckControl(expense: ExpenseRow, onChange: () => Promise<voi
         const amount = inlineInput("text", "");
         amount.inputMode = "decimal";
         amount.placeholder = `Up to ${unallocated(expense).toFixed(2)}`;
-        amount.setAttribute("aria-label", "Check amount");
+        amount.setAttribute("aria-label", "Cheque amount");
         amount.addEventListener("input", () => filterAmount(amount));
         const day = inlineInput("date", toIso(new Date()));
         day.min = toIso(new Date());
         day.setAttribute("aria-label", "Day to write it");
-        const save = smallButton("Save check", true);
+        const save = smallButton("Save cheque", true);
         const cancel = smallButton("Cancel");
         const message = element("p", "form_msg error");
         message.hidden = true;

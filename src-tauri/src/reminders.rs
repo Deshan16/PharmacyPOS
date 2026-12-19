@@ -85,7 +85,7 @@ pub fn start(app: AppHandle, pool: MySqlPool) {
             let checks = match due_checks(&pool, today).await {
                 Ok(checks) => checks,
                 Err(e) => {
-                    eprintln!("Check reminder query failed: {e}");
+                    eprintln!("Cheque reminder query failed: {e}");
                     continue;
                 }
             };
@@ -104,7 +104,7 @@ pub fn start(app: AppHandle, pool: MySqlPool) {
             let shown = app
                 .notification()
                 .builder()
-                .title(format!("{} check(s) not written yet", checks.len()))
+                .title(format!("{} cheque(s) not written yet", checks.len()))
                 .body(message(&checks, today))
                 .show();
             match shown {
@@ -112,7 +112,7 @@ pub fn start(app: AppHandle, pool: MySqlPool) {
                     last_sent = Some(now);
                     seen = checks.iter().map(|c| c.check_id).collect();
                 }
-                Err(e) => eprintln!("Check reminder failed: {e}"),
+                Err(e) => eprintln!("Cheque reminder failed: {e}"),
             }
         }
     });
