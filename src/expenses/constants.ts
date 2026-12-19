@@ -2,6 +2,8 @@
 
 import Decimal from "decimal.js";
 
+/** The bill type that needs a company, an invoice number and a credit period. Same text as the form's option and the backend. */
+export const CREDIT_BILL = "Credit bill";
 export const NOTE_MAX = 2000;
 export const NAME_MAX = 400;
 export const CHECK_NUMBER_MAX = 30;

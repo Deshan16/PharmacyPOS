@@ -27,6 +27,8 @@ const INVOICE_MAX: usize = 50;
 const CHECK_NUMBER_MAX: usize = 30;
 /// Longest credit period accepted, in days (ten years).
 const CREDIT_PERIOD_MAX: u32 = 3650;
+/// The bill type that needs a company, an invoice number and a credit period. Same text as the form's option.
+const CREDIT_BILL: &str = "Credit bill";
 /// Most checks one expense can be split into.
 const CHECKS_MAX: usize = 50;
 
@@ -343,6 +345,18 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
 
     let company = clean_optional(&expense.company, COMPANY_MAX, "The company name")?;
     let invoice_number = clean_optional(&expense.invoice_number, INVOICE_MAX, "The invoice number")?;
+
+    if name == CREDIT_BILL {
+        if company.is_none() {
+            return Err(invalid("Enter the company for a credit bill"));
+        }
+        if invoice_number.is_none() {
+            return Err(invalid("Enter the invoice number for a credit bill"));
+        }
+        if expense.credit_period_days.is_none() {
+            return Err(invalid("Enter the credit period for a credit bill"));
+        }
+    }
 
     let due_date = match expense.credit_period_days {
         None => None,
@@ -913,6 +927,27 @@ mod tests {
         assert_eq!(clean.invoice_number.as_deref(), Some("A-1"));
         assert_eq!(clean.credit_period_days, None);
         assert_eq!(clean.due_date, None);
+    }
+
+    #[test]
+    fn a_credit_bill_needs_company_invoice_and_credit_period() {
+        let credit = || NewExpense {
+            name: " Credit bill ".into(), company: Some("Abc Pharma".into()),
+            invoice_number: Some("INV-1".into()), credit_period_days: Some(30), ..cash()
+        };
+        assert!(validate(&credit(), today()).is_ok());
+        assert_eq!(message(validate(&NewExpense { company: Some("  ".into()), ..credit() }, today())), "Enter the company for a credit bill");
+        assert_eq!(message(validate(&NewExpense { invoice_number: None, ..credit() }, today())), "Enter the invoice number for a credit bill");
+        assert_eq!(message(validate(&NewExpense { credit_period_days: None, ..credit() }, today())), "Enter the credit period for a credit bill");
+        // Zero days is a number: due the same day.
+        assert!(validate(&NewExpense { credit_period_days: Some(0), ..credit() }, today()).is_ok());
+    }
+
+    #[test]
+    fn other_bill_types_keep_those_fields_optional() {
+        for name in ["Cash bill", "Electricity bill"] {
+            assert!(validate(&NewExpense { name: name.into(), ..cash() }, today()).is_ok());
+        }
     }
 
     #[test]

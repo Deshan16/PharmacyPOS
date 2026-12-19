@@ -7,7 +7,7 @@ import { setFieldError } from "../dom";
 import { optionalText, parseDecimal, toIso } from "../format";
 import type { NewExpense } from "../types";
 import { allocatedTotal, readChecks } from "./alloc_rows";
-import { creditDays } from "./credit";
+import { creditDays, isCreditBill } from "./credit";
 
 const nameInput = mustGet<HTMLInputElement>("#exp_name");
 const nameError = mustGet<HTMLElement>("#err_name");
@@ -26,6 +26,8 @@ const addAllocButton = mustGet<HTMLButtonElement>("#add_alloc");
 const noteInput = mustGet<HTMLTextAreaElement>("#exp_note");
 const companyInput = mustGet<HTMLInputElement>("#exp_company");
 const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
+const companyError = mustGet<HTMLElement>("#err_company");
+const invoiceError = mustGet<HTMLElement>("#err_invoice");
 
 function billTypeProblem(): string | null {
     return billTypeInput.value === "" ? "Select the bill type" : null;
@@ -35,6 +37,11 @@ function nameProblem(isOther: boolean, name: string): string | null {
     if (isOther && name === "") return "Enter the bill type";
     if (Array.from(name).length > NAME_MAX) return `The bill type is too long (${NAME_MAX} characters at most)`;
     return null;
+}
+
+/** A credit bill must say who it is from and which invoice it is. */
+function requiredTextProblem(required: boolean, text: string, message: string): string | null {
+    return required && optionalText(text) === null ? message : null;
 }
 
 function priceProblem(price: Decimal | null): string | null {
@@ -52,13 +59,17 @@ export function validateForm(): NewExpense | null {
     const price = parseDecimal(priceInput.value);
     const paymentMethod = paymentMethodInput.value as "CASH" | "CHECK";
     const credit = creditDays();
+    const creditBill = isCreditBill(name);
     const payLater = paymentMethod === "CASH" && cashWhenInput.value === "LATER";
 
     const problems = {
         billType: billTypeProblem(),
         name: nameProblem(isOther, name),
         price: priceProblem(price),
-        credit: Number.isNaN(credit) ? `Use whole days, ${CREDIT_PERIOD_MAX} at most` : null,
+        company: requiredTextProblem(creditBill, companyInput.value, "Enter the company"),
+        invoice: requiredTextProblem(creditBill, invoiceInput.value, "Enter the invoice number"),
+        credit: Number.isNaN(credit) ? `Use whole days, ${CREDIT_PERIOD_MAX} at most`
+            : credit === null && creditBill ? "Enter the credit period in days" : null,
         payDate: payLater && (!payDateInput.value || payDateInput.value < toIso(new Date())) ? "Pick today or a later day" : null,
     };
 
@@ -73,6 +84,8 @@ export function validateForm(): NewExpense | null {
     setFieldError(billTypeInput, billTypeError, problems.billType);
     setFieldError(payDateInput, payDateError, problems.payDate);
     setFieldError(nameInput, nameError, problems.name);
+    setFieldError(companyInput, companyError, problems.company);
+    setFieldError(invoiceInput, invoiceError, problems.invoice);
     setFieldError(priceInput, priceError, problems.price);
     setFieldError(creditInput, creditError, problems.credit);
     allocError.hidden = allocProblem === null;
@@ -80,6 +93,8 @@ export function validateForm(): NewExpense | null {
 
     if (problems.billType) billTypeInput.focus();
     else if (problems.name) nameInput.focus();
+    else if (problems.company) companyInput.focus();
+    else if (problems.invoice) invoiceInput.focus();
     else if (problems.price) priceInput.focus();
     else if (problems.credit) creditInput.focus();
     else if (problems.payDate) payDateInput.focus();

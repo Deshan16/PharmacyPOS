@@ -239,13 +239,15 @@
             </label>
 
             <label class="field">
-                <span>Company <em>(optional)</em></span>
+                <span>Company <em class="optional_tag">(optional)</em></span>
                 <input type="text" id="exp_company" maxlength="150" placeholder="Who was paid, e.g. Abc Pharma" autocomplete="off">
+                <small class="field_error" id="err_company" hidden></small>
             </label>
 
             <label class="field">
-                <span>Invoice number <em>(optional)</em></span>
+                <span>Invoice number <em class="optional_tag">(optional)</em></span>
                 <input type="text" id="exp_invoice" maxlength="50" placeholder="e.g. INV-2041" autocomplete="off">
+                <small class="field_error" id="err_invoice" hidden></small>
             </label>
 
             <label class="field">
@@ -257,7 +259,7 @@
             </label>
 
             <label class="field">
-                <span>Credit period in days <em>(optional)</em></span>
+                <span>Credit period in days <em class="optional_tag">(optional)</em></span>
                 <input type="text" id="exp_credit" inputmode="numeric" maxlength="4" placeholder="e.g. 60" autocomplete="off">
                 <small class="field_hint" id="credit_hint">Due date is today plus the credit period</small>
                 <small class="field_error" id="err_credit" hidden></small>

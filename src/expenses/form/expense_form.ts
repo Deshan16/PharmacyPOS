@@ -6,7 +6,7 @@ import { NOTE_MAX } from "../constants";
 import { filterAmount, setFieldError } from "../dom";
 import { addDays, toIso } from "../format";
 import { clearAllocRows, ensureAllocRow, initAllocRows, updateAllocSummary } from "./alloc_rows";
-import { creditDays, updateCreditHint } from "./credit";
+import { creditDays, updateCreditHint, updateOptionalTags } from "./credit";
 import { validateForm } from "./validate";
 
 const form = mustGet<HTMLFormElement>("#expense_form");
@@ -23,6 +23,10 @@ const priceInput = mustGet<HTMLInputElement>("#exp_price");
 const priceError = mustGet<HTMLElement>("#err_price");
 const creditInput = mustGet<HTMLInputElement>("#exp_credit");
 const creditError = mustGet<HTMLElement>("#err_credit");
+const companyInput = mustGet<HTMLInputElement>("#exp_company");
+const companyError = mustGet<HTMLElement>("#err_company");
+const invoiceInput = mustGet<HTMLInputElement>("#exp_invoice");
+const invoiceError = mustGet<HTMLElement>("#err_invoice");
 const paymentMethodInput = mustGet<HTMLSelectElement>("#exp_payment_method");
 const checkFields = mustGet<HTMLDivElement>("#check_fields");
 const allocError = mustGet<HTMLElement>("#err_alloc");
@@ -47,6 +51,15 @@ export function hideFormMessage(): void {
     formMessage.hidden = true;
 }
 
+/** The bill type as it will be saved: the typed name when "Other" is chosen. */
+function chosenName(): string {
+    return billTypeInput.value === "OTHER" ? nameInput.value : billTypeInput.value;
+}
+
+function refreshRequiredMarks(): void {
+    updateOptionalTags(chosenName());
+}
+
 /** Puts the form back exactly as it is when first opened. */
 function resetForm(): void {
     form.reset();
@@ -58,8 +71,9 @@ function resetForm(): void {
     setFieldError(billTypeInput, billTypeError, null);
     setFieldError(payDateInput, payDateError, null);
     formMessage.hidden = true;
-    [nameInput, priceInput, creditInput].forEach((input) => input.classList.remove("invalid"));
-    [nameError, priceError, creditError].forEach((el) => { el.hidden = true; });
+    [nameInput, priceInput, creditInput, companyInput, invoiceInput].forEach((input) => input.classList.remove("invalid"));
+    [nameError, priceError, creditError, companyError, invoiceError].forEach((el) => { el.hidden = true; });
+    updateOptionalTags("");
     noteCount.textContent = `0 / ${NOTE_MAX}`;
     updateCreditHint();
 }
@@ -85,6 +99,11 @@ export function initExpenseForm(onSaved: () => Promise<void>): void {
     closeExpenseButton.addEventListener("click", () => expenseDialog.close());
     // Close button, Escape key, or anything else that closes the popup: the next time it opens it is empty.
     expenseDialog.addEventListener("close", resetForm);
+
+    companyInput.addEventListener("input", () => setFieldError(companyInput, companyError, null));
+    invoiceInput.addEventListener("input", () => setFieldError(invoiceInput, invoiceError, null));
+    // Someone who picks "Other" and types "Credit bill" gets the same rules as the real option.
+    nameInput.addEventListener("input", refreshRequiredMarks);
 
     creditInput.addEventListener("input", () => {
         creditInput.value = creditInput.value.replace(/\D/g, "");
@@ -112,6 +131,7 @@ export function initExpenseForm(onSaved: () => Promise<void>): void {
     billTypeInput.addEventListener("change", () => {
         otherTypeField.hidden = billTypeInput.value !== "OTHER";
         setFieldError(billTypeInput, billTypeError, null);
+        refreshRequiredMarks();
         if (!otherTypeField.hidden) nameInput.focus();
     });
 
