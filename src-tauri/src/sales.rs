@@ -379,3 +379,171 @@ async fn monthly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> 
         }
     }).collect())
 }
+
+// ============================================================================
+// Profit view
+// ============================================================================
+
+/// One bar of the net profit chart (a day, or a month for the yearly range).
+#[derive(serde::Serialize)]
+pub struct ProfitBucket {
+    /// Short axis label (e.g., `"Mon"`, `"16"`, `"Jan"`).
+    pub label: String,
+    /// Tooltip label (e.g., `"Mon, 16 Nov 2026"`, `"January 2026"`).
+    pub full_label: String,
+    /// Net sales (cash + card + QR) in this bucket.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub sales: Decimal,
+    /// Expenses paid in cash in this bucket.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cash_expenses: Decimal,
+    /// Written checks whose due date falls in this bucket.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cheques_due: Decimal,
+    /// `sales - cash_expenses - cheques_due`. Negative when the bucket made a loss.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub net_profit: Decimal,
+}
+
+/// Profit report for one period.
+///
+/// Net profit = total sales (cash + card + QR) - expenses paid in cash - checks falling due,
+/// all counted on the same day.
+#[derive(serde::Serialize)]
+pub struct ProfitSummary {
+    /// Inclusive start of the reporting period, `"YYYY-MM-DD"`.
+    pub range_start: String,
+    /// Inclusive end of the reporting period, `"YYYY-MM-DD"`.
+    pub range_end: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub total_sales: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cash_expenses: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cheques_due: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub net_profit: Decimal,
+    /// Chart bars. For `"daily"` these are the 7 days ending on the selected day, so a single
+    /// day still shows how it compares. The totals above are for the selected period only.
+    pub buckets: Vec<ProfitBucket>,
+}
+
+/// Sums `(date, amount)` rows into a per-day map.
+fn day_map(rows: Vec<(NaiveDate, Decimal)>) -> HashMap<NaiveDate, Decimal> {
+    let mut map = HashMap::new();
+    for (day, amount) in rows {
+        *map.entry(day).or_insert(Decimal::ZERO) += amount;
+    }
+    map
+}
+
+/// Builds the profit report for the period containing `date`.
+pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<ProfitSummary, AppErrors> {
+    let (start, end) = bounds(range, date)?;
+    // the chart of a single day shows the 7 days up to it, so it never has just one bar
+    let chart_start = if range == "daily" { start - Days::new(6) } else { start };
+    
+    // all completed sales, whatever the payment method (cash + card + QR)
+    let sales = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
+            SELECT order_date, SUM(total_amount - COALESCE(discount, 0))
+            FROM Orders
+            WHERE order_date >= ? AND order_date < ? AND order_status = ?
+            GROUP BY order_date;
+        ")
+        .bind(chart_start).bind(end).bind(COMPLETE)
+        .fetch_all(pool).await.map_err(db_err)?);
+    
+    // cash expenses count on the day the cash left the drawer: the day they were recorded,
+    // or, for cash paid later, the day it was actually paid. Still-owed cash is left out.
+    let cash = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
+            SELECT d, SUM(price) FROM (
+                SELECT price,
+                       CASE WHEN cash_pay_date IS NULL THEN exp_date ELSE cash_paid_date END AS d
+                FROM Expens
+                WHERE payment_method = 'CASH'
+            ) paid
+            WHERE d IS NOT NULL AND d >= ? AND d < ?
+            GROUP BY d;
+        ")
+        .bind(chart_start).bind(end)
+        .fetch_all(pool).await.map_err(db_err)?);
+    
+    // written checks count on their due date
+    let cheques = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
+            SELECT check_due_date, SUM(amount)
+            FROM Expense_Checks
+            WHERE status = 'ISSUED' AND check_due_date >= ? AND check_due_date < ?
+            GROUP BY check_due_date;
+        ")
+        .bind(chart_start).bind(end)
+        .fetch_all(pool).await.map_err(db_err)?);
+    
+    let zero = Decimal::ZERO;
+    let amounts = |day: NaiveDate| (
+        sales.get(&day).copied().unwrap_or(zero),
+        cash.get(&day).copied().unwrap_or(zero),
+        cheques.get(&day).copied().unwrap_or(zero),
+    );
+    
+    // chart buckets: one per month for a year, otherwise one per day
+    let mut buckets = Vec::new();
+    if range == "yearly" {
+        for month in 1..=12u32 {
+            let first = NaiveDate::from_ymd_opt(start.year(), month, 1)
+                .ok_or_else(|| AppErrors::FailedToGetDataFromDatabase("Invalid month".to_string()))?;
+            let next = first.checked_add_months(Months::new(1))
+                .ok_or_else(|| AppErrors::FailedToGetDataFromDatabase("Invalid month".to_string()))?;
+            let (mut s, mut c, mut q) = (zero, zero, zero);
+            let mut day = first;
+            while day < next {
+                let (ds, dc, dq) = amounts(day);
+                s += ds; c += dc; q += dq;
+                day = day + Days::new(1);
+            }
+            let name = MONTH_NAMES[(month - 1) as usize];
+            buckets.push(ProfitBucket {
+                label: name[..3].to_string(),
+                full_label: format!("{} {}", name, start.year()),
+                sales: s, cash_expenses: c, cheques_due: q, net_profit: s - c - q,
+            });
+        }
+    } else {
+        let weekly = range == "weekly";
+        let mut day = chart_start;
+        while day < end {
+            let (s, c, q) = amounts(day);
+            buckets.push(ProfitBucket {
+                label: if weekly || range == "daily" { day.format("%a").to_string() } else { day.day().to_string() },
+                full_label: day.format("%a, %d %b %Y").to_string(),
+                sales: s, cash_expenses: c, cheques_due: q, net_profit: s - c - q,
+            });
+            day = day + Days::new(1);
+        }
+    }
+    
+    // headline totals: the selected period only
+    let (mut total_sales, mut cash_expenses, mut cheques_due) = (zero, zero, zero);
+    let mut day = start;
+    while day < end {
+        let (s, c, q) = amounts(day);
+        total_sales += s; cash_expenses += c; cheques_due += q;
+        day = day + Days::new(1);
+    }
+    
+    Ok(ProfitSummary {
+        range_start: start.to_string(),
+        range_end: (end - Days::new(1)).to_string(),
+        total_sales,
+        cash_expenses,
+        cheques_due,
+        net_profit: total_sales - cash_expenses - cheques_due,
+        buckets,
+    })
+}
+
+/// Tauri command: profit report (sales - cash expenses - checks due) for a period. Admin only.
+#[tauri::command]
+pub async fn get_profit_summary(pool: State<'_, MySqlPool>, session: State<'_, Session>, range: String, date: NaiveDate) -> Result<ProfitSummary, AppErrors> {
+    require_admin(&session)?;
+    fetch_profit(pool.inner(), &range, date).await
+}

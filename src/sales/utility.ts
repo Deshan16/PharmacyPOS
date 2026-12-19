@@ -83,3 +83,48 @@ export interface SalesSummary {
 export function getSalesSummary(range: SalesRange, date: string): Promise<SalesSummary> {
     return invoke("get_sales_summary", { range: range, date: date });
 }
+
+/**
+ * One bar of the net profit chart (a day, or a month for the yearly range).
+ */
+export interface ProfitBucket {
+    /** Short axis label (e.g., `"Mon"`, `"16"`, `"Jan"`). */
+    label: string,
+    /** Tooltip label (e.g., `"Mon, 16 Nov 2026"`). */
+    full_label: string,
+    /** Net sales (cash + card + QR) in this bucket, serialized as a decimal string. */
+    sales: string,
+    /** Expenses paid in cash in this bucket, serialized as a decimal string. */
+    cash_expenses: string,
+    /** Written checks falling due in this bucket, serialized as a decimal string. */
+    cheques_due: string,
+    /** `sales - cash_expenses - cheques_due`; negative on a loss, serialized as a decimal string. */
+    net_profit: string,
+}
+
+/**
+ * Profit report for one period: total sales - cash expenses - checks due.
+ */
+export interface ProfitSummary {
+    /** Inclusive start date, `"YYYY-MM-DD"`. */
+    range_start: string,
+    /** Inclusive end date, `"YYYY-MM-DD"`. */
+    range_end: string,
+    total_sales: string,
+    cash_expenses: string,
+    cheques_due: string,
+    net_profit: string,
+    /** Chart bars. For `"daily"` these are the 7 days ending on the selected day. */
+    buckets: ProfitBucket[],
+}
+
+/**
+ * Invokes the backend `get_profit_summary` command for the period containing `date`.
+ *
+ * @param range - Reporting period granularity.
+ * @param date - Anchor date formatted as `"YYYY-MM-DD"`.
+ * @returns A promise resolving to the {@link ProfitSummary} payload.
+ */
+export function getProfitSummary(range: SalesRange, date: string): Promise<ProfitSummary> {
+    return invoke("get_profit_summary", { range: range, date: date });
+}

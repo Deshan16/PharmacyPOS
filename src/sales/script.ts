@@ -8,12 +8,14 @@
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
 import { formatMoney, formatQuantity, mustGet } from "../utilities";
-import { getSalesSummary, SalesBucket, SalesRange, SalesSummary } from "./utility";
+import { getProfitSummary, getSalesSummary, ProfitBucket, ProfitSummary, SalesBucket, SalesRange, SalesSummary } from "./utility";
 import { formatPeriod, toIso } from "./format";
 
 await requireUser();
 
-const page = mustGet<HTMLElement>(".sales_page");
+const page = mustGet<HTMLElement>("#sales_view");
+const profitPage = mustGet<HTMLElement>("#profit_view");
+const viewButtons = document.querySelectorAll<HTMLButtonElement>(".view_btn");
 const tabs = document.querySelectorAll<HTMLButtonElement>(".tab");
 const periodLabel = mustGet<HTMLSpanElement>("#period_label");
 const prevButton = mustGet<HTMLButtonElement>("#period_prev");
@@ -41,11 +43,26 @@ const expensesTotal = mustGet<HTMLSpanElement>("#expenses_total");
 const cashInHand = mustGet<HTMLSpanElement>("#cash_in_hand");
 const drawerNet = mustGet<HTMLDivElement>(".drawer_net");
 
+const netCard = mustGet<HTMLDivElement>("#net_card");
+const netProfit = mustGet<HTMLSpanElement>("#net_profit");
+const profitSales = mustGet<HTMLSpanElement>("#profit_sales");
+const profitCashExpenses = mustGet<HTMLSpanElement>("#profit_cash_expenses");
+const profitCheques = mustGet<HTMLSpanElement>("#profit_cheques");
+const profitChart = mustGet<HTMLDivElement>("#profit_chart");
+const profitChartTitle = mustGet<HTMLSpanElement>("#profit_chart_title");
+const calcSales = mustGet<HTMLSpanElement>("#calc_sales");
+const calcCash = mustGet<HTMLSpanElement>("#calc_cash");
+const calcCheques = mustGet<HTMLSpanElement>("#calc_cheques");
+const calcNet = mustGet<HTMLSpanElement>("#calc_net");
+const calcNetRow = mustGet<HTMLDivElement>("#calc_net_row");
+
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+let view: "sales" | "profit" = "sales";
 let range: SalesRange = "daily";
 let anchor = new Date();        // any day inside the period being shown
 let requestCounter = 0;         // so a slow old response can't overwrite a newer one
+let profitRequestCounter = 0;   // same, for the profit view
 
 
 
@@ -229,6 +246,112 @@ function renderTopProducts(summary: SalesSummary): void {
 // [end]=========================================[rendering]================================================================
 
 
+// [start]=======================================[profit view]================================================================
+/**
+ * Renders the profit view: headline cards, the calculation breakdown and the net profit chart.
+ *
+ * Net profit = total sales (cash + card + QR) - cash expenses - cheques due.
+ *
+ * @param summary - Profit summary for the active reporting period.
+ */
+function renderProfit(summary: ProfitSummary): void {
+    const net = new Decimal(summary.net_profit);
+    periodLabel.textContent = formatPeriod({ range_start: summary.range_start, range_end: summary.range_end } as SalesSummary, range);
+    prevButton.disabled = false;
+    nextButton.disabled = summary.range_end >= toIso(new Date());
+    
+    animateNumber(netProfit, net, formatMoney);
+    animateNumber(profitSales, new Decimal(summary.total_sales), formatMoney);
+    animateNumber(profitCashExpenses, new Decimal(summary.cash_expenses), formatMoney);
+    animateNumber(profitCheques, new Decimal(summary.cheques_due), formatMoney);
+    netCard.classList.toggle("negative", net.isNegative());
+    
+    animateNumber(calcSales, new Decimal(summary.total_sales), formatMoney);
+    animateNumber(calcCash, new Decimal(summary.cash_expenses), formatMoney);
+    animateNumber(calcCheques, new Decimal(summary.cheques_due), formatMoney);
+    animateNumber(calcNet, net, formatMoney);
+    calcNetRow.classList.toggle("negative", net.isNegative());
+    
+    profitChartTitle.textContent = range === "daily" ? "Net profit, last 7 days" : range === "yearly" ? "Net profit by month" : "Net profit by day";
+    renderProfitChart(summary.buckets);
+}
+
+/**
+ * Renders the net profit chart. Profit bars grow up from a zero line in green, losses grow
+ * down from it in red, so one chart shows both.
+ *
+ * @param buckets - Chronological {@link ProfitBucket} items to plot.
+ */
+function renderProfitChart(buckets: ProfitBucket[]): void {
+    profitChart.innerHTML = "";
+    profitChart.classList.toggle("scrollable", buckets.length > 14);
+    const nets = buckets.map((b) => new Decimal(b.net_profit));
+    const maxUp = nets.reduce((m, n) => Decimal.max(m, n), new Decimal(0));
+    const maxDown = nets.reduce((m, n) => Decimal.max(m, n.negated()), new Decimal(0));
+    const span = maxUp.plus(maxDown);
+    const zero = span.isZero() ? "100" : maxUp.div(span).times(100).toFixed(2);   // zero line, % from the top
+    const fills: { fill: HTMLDivElement, percent: string }[] = [];
+    
+    buckets.forEach((bucket, i) => {
+        const net = nets[i];
+        const bar = document.createElement("div");
+        bar.className = "pbar";
+        bar.title = `${bucket.full_label}\nSales: ${formatMoney(new Decimal(bucket.sales))}\n`
+            + `Cash expenses: ${formatMoney(new Decimal(bucket.cash_expenses))}\n`
+            + `Cheques due: ${formatMoney(new Decimal(bucket.cheques_due))}\n`
+            + `Net profit: ${formatMoney(net)}`;
+        
+        const track = document.createElement("div");
+        track.className = "pbar_track";
+        track.style.setProperty("--zero", `${zero}%`);
+        
+        const fill = document.createElement("div");
+        fill.className = net.isNegative() ? "pbar_fill neg" : "pbar_fill pos";
+        fill.style.setProperty("--h", "0%");
+        fill.style.setProperty("--d", reducedMotion ? "0ms" : `${i * 25}ms`);
+        fills.push({ fill, percent: span.isZero() ? "0" : net.abs().div(span).times(100).toFixed(1) });
+        
+        const label = document.createElement("span");
+        label.className = "pbar_label";
+        label.textContent = bucket.label;
+        
+        track.appendChild(fill);
+        bar.append(track, label);
+        profitChart.appendChild(bar);
+    });
+    
+    void profitChart.offsetHeight;
+    fills.forEach(({ fill, percent }) => fill.style.setProperty("--h", `${percent}%`));
+    profitChart.scrollLeft = profitChart.scrollWidth;      // open on the most recent bars
+}
+
+/**
+ * Fetches the profit summary for the current `range` and `anchor` date and renders it.
+ * Stale responses are discarded with `profitRequestCounter`.
+ */
+async function loadProfit(): Promise<void> {
+    const thisRequest = ++profitRequestCounter;
+    profitPage.classList.add("loading");
+    try {
+        const summary = await getProfitSummary(range, toIso(anchor));
+        if (thisRequest !== profitRequestCounter) return;
+        renderProfit(summary);
+    } catch (err) {
+        if (thisRequest === profitRequestCounter) alert(err);
+    } finally {
+        if (thisRequest === profitRequestCounter) profitPage.classList.remove("loading");
+    }
+}
+
+/** Loads whichever view is showing. */
+function reload(): void {
+    if (view === "profit") void loadProfit();
+    else void load();
+}
+
+// [end]=========================================[profit view]================================================================
+
+
 // [start]=======================================[loading + controls]================================================================
 /**
  * Fetches the sales summary for the current `range` and `anchor` date and renders the dashboard.
@@ -283,7 +406,7 @@ tabs.forEach((tab) => {
             t.classList.toggle("active", active);
             t.setAttribute("aria-selected", String(active));
         });
-        void load();
+        reload();
     });
 });
 
@@ -294,8 +417,23 @@ chart.addEventListener("wheel", (event: WheelEvent) => {
     chart.scrollLeft += event.deltaY;
 }, { passive: false });
 
-prevButton.addEventListener("click", () => { anchor = shift(anchor, -1); void load(); });
-nextButton.addEventListener("click", () => { anchor = shift(anchor, 1); void load(); });
+prevButton.addEventListener("click", () => { anchor = shift(anchor, -1); reload(); });
+nextButton.addEventListener("click", () => { anchor = shift(anchor, 1); reload(); });
+
+// Sales / Profit switch: the period tabs and date are shared, only the content changes
+viewButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+        view = button.dataset.view as "sales" | "profit";
+        viewButtons.forEach((b) => {
+            const active = b === button;
+            b.classList.toggle("active", active);
+            b.setAttribute("aria-selected", String(active));
+        });
+        page.hidden = view !== "sales";
+        profitPage.hidden = view !== "profit";
+        reload();
+    });
+});
 
 // [end]=======================================[loading + controls]================================================================
 

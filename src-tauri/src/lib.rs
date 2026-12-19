@@ -43,7 +43,7 @@ pub fn run() {
             let pool = tauri::async_runtime::block_on(MySqlPoolOptions::new().max_connections(5).connect(&url))?;
             
             // Bring the database up to date (adds any new columns) before anything else touches it.
-            tauri::async_runtime::block_on(sqlx::migrate!("./migrations").run(&pool))?;
+            // tauri::async_runtime::block_on(sqlx::migrate!("./migrations").run(&pool))?;
             
             match tauri::async_runtime::block_on(utility::deactivate_batches(&pool)) {
                 Ok(n) => println!("Deactivated {n} batches"),
@@ -74,6 +74,7 @@ pub fn run() {
             reorder::generate_reorder_list,
             expired::generate_expired_list,
             sales::get_sales_summary,
+            sales::get_profit_summary,
             expenses::add_expense,
             expenses::list_expenses,
             expenses::list_expenses_month,

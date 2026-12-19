@@ -178,37 +178,14 @@
     max-width: 44px;
     height: var(--h, 0%);
     min-height: 2px;
-    background: linear-gradient(180deg, #a5a9ff 0%, #6a6ff5 55%, #5a4fe0 100%);
+    background: linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 58%, #0369a1 100%);   /* one colour for every bar */
     border-radius: 8px 8px 0 0;
-    box-shadow: 0 0 22px -4px rgba(124,131,255,0.55);
+    box-shadow: 0 0 20px -5px rgba(14,165,233,0.55);
     transition: filter 0.15s, height 0.6s var(--ease) var(--d, 0ms);
 }
 .bar:hover .bar_fill { filter: brightness(1.25) saturate(1.1); }
 .bar_label { display: flex; justify-content: center; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 500; }
 
-
-/* ---------- distinct sales chart bar colors ---------- */
-/* Preserve the original rotating color palette for each time bucket. */
-.bar:nth-child(5n + 1) .bar_fill {
-    background: linear-gradient(180deg, #67e8c0 0%, #10b981 58%, #047857 100%);
-    box-shadow: 0 0 20px -5px rgba(16, 185, 129, 0.55);
-}
-.bar:nth-child(5n + 2) .bar_fill {
-    background: linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 58%, #0369a1 100%);
-    box-shadow: 0 0 20px -5px rgba(14, 165, 233, 0.55);
-}
-.bar:nth-child(5n + 3) .bar_fill {
-    background: linear-gradient(180deg, #c4b5fd 0%, #8b5cf6 58%, #6d28d9 100%);
-    box-shadow: 0 0 20px -5px rgba(139, 92, 246, 0.55);
-}
-.bar:nth-child(5n + 4) .bar_fill {
-    background: linear-gradient(180deg, #fcd38d 0%, #f59e0b 58%, #b45309 100%);
-    box-shadow: 0 0 20px -5px rgba(245, 158, 11, 0.5);
-}
-.bar:nth-child(5n) .bar_fill {
-    background: linear-gradient(180deg, #fda4af 0%, #f43f5e 58%, #be123c 100%);
-    box-shadow: 0 0 20px -5px rgba(244, 63, 94, 0.5);
-}
 
 /* ---------- payment split ---------- */
 .split_row { display: flex; flex-direction: column; gap: 9px; }
@@ -315,4 +292,120 @@
 @media (prefers-reduced-motion: reduce) {
     .bar_fill, .split_fill, .sales_page, .sales-icon, .card { transition: none !important; }
     #top_products tr { animation: none; }
+}
+
+/* ---------- view nav (Sales / Profit) ---------- */
+.view_nav {
+    display: flex;
+    padding: 12px 24px 0;
+}
+.view_switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 4px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+.view_btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: none;
+    border: none;
+    border-radius: 9px;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s, background 0.2s, box-shadow 0.2s;
+}
+.view_btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.view_btn:hover { color: var(--text); }
+.view_btn.active {
+    color: #fff;
+    background: var(--accent-grad);
+    box-shadow: 0 6px 16px -4px rgba(124,131,255,0.6), inset 0 1px 0 rgba(255,255,255,0.25);
+}
+
+/* ---------- profit view ---------- */
+.profit_cards { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); }
+.card_note { color: var(--muted); font-size: 12px; }
+
+/* hero card follows the sign of the net profit */
+#net_card.negative {
+    background:
+        radial-gradient(320px 160px at 0% 0%, rgba(255,255,255,0.18), transparent 60%),
+        linear-gradient(135deg, #be123c 0%, var(--danger) 100%);
+    box-shadow: 0 20px 50px -14px rgba(244,63,94,0.6), inset 0 1px 0 rgba(255,255,255,0.3);
+}
+
+/* diverging chart: bars grow up from the zero line when profit, down when loss */
+.profit_chart {
+    flex: 1;
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 260px;
+    overflow-x: auto;
+}
+.profit_chart.scrollable .pbar { flex: 0 0 40px; }
+.pbar { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pbar_track {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    background: repeating-linear-gradient(to top, transparent 0, transparent 47px, rgba(255,255,255,0.035) 47px, rgba(255,255,255,0.035) 48px);
+}
+.pbar_track::after {                          /* the zero line */
+    content: "";
+    position: absolute;
+    left: 0; right: 0;
+    top: var(--zero, 100%);
+    height: 1px;
+    background: var(--border-strong);
+}
+.pbar_fill {
+    position: absolute;
+    left: 50%;
+    width: 100%;
+    max-width: 44px;
+    transform: translateX(-50%);
+    height: var(--h, 0%);
+    min-height: 2px;
+    transition: filter 0.15s, height 0.6s var(--ease) var(--d, 0ms);
+}
+.pbar_fill.pos {
+    bottom: calc(100% - var(--zero, 100%));
+    border-radius: 8px 8px 0 0;
+    background: linear-gradient(180deg, #6ee7b7 0%, #10b981 58%, #047857 100%);
+    box-shadow: 0 0 20px -5px rgba(16,185,129,0.55);
+}
+.pbar_fill.neg {
+    top: var(--zero, 100%);
+    border-radius: 0 0 8px 8px;
+    background: linear-gradient(180deg, #fb7185 0%, var(--danger) 45%, #be123c 100%);
+    box-shadow: 0 0 20px -5px rgba(244,63,94,0.6);
+}
+.pbar:hover .pbar_fill { filter: brightness(1.25) saturate(1.1); }
+.pbar_label { display: flex; justify-content: center; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 500; }
+
+.profit_legend { display: flex; gap: 18px; color: var(--muted); font-size: 12px; }
+.profit_legend .dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }
+.dot-profit { background: #10b981; }
+.dot-loss { background: var(--danger); }
+
+@container (max-width: 1150px) {
+    .profit_cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 440px) {
+    .profit_cards { grid-template-columns: minmax(0, 1fr); }
+    .view_nav { padding: 10px 16px 0; }
+    .view_switch { width: 100%; }
+    .view_btn { flex: 1; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pbar_fill { transition: none !important; }
 }
