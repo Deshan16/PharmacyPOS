@@ -1,7 +1,7 @@
 /** One function per Tauri command in expenses.rs. */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { ExpenseRow, ExpensesDay, ExpensesMonth, ExpenseSettings, NewExpense } from "./types";
+import type { DueCheck, ExpenseRow, ExpensesDay, ExpensesMonth, ExpenseSettings, NewExpense } from "./types";
 
 export function addExpense(expense: NewExpense): Promise<void> {
     return invoke("add_expense", { expense: expense });
@@ -13,6 +13,10 @@ export function listExpenses(date: string): Promise<ExpensesDay> {
 
 export function listExpensesMonth(date: string): Promise<ExpensesMonth> {
     return invoke<ExpensesMonth>("list_expenses_month", { date: date });
+}
+
+export function listChecksDue(date: string): Promise<DueCheck[]> {
+    return invoke<DueCheck[]>("list_checks_due", { date: date });
 }
 
 export function deleteExpense(expId: number): Promise<void> {

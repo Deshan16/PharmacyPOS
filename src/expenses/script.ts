@@ -2,6 +2,7 @@
 
 import { isAdmin, requireUser } from "../auth";
 import { mustGet } from "../utilities";
+import { initDueDialog } from "./due/day_dialog";
 import { initDailyLimit, loadSettings } from "./daily_limit";
 import { updateCreditHint } from "./form/credit";
 import { initExpenseForm } from "./form/expense_form";
@@ -23,6 +24,7 @@ initExpenseForm(showToday);
 initRowMenu(reload, forgetExpanded);
 initDailyLimit();
 initPeriodBar();
+initDueDialog();
 updateCreditHint();
 await loadSettings();
 void reload();

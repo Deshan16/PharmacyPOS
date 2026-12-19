@@ -19,6 +19,7 @@
         <div class="tabs" role="tablist" aria-label="Expenses view">
             <button type="button" class="tab active" role="tab" aria-selected="true" aria-controls="day_panel" id="tab_day" data-view="day">Day</button>
             <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="month_panel" id="tab_month" data-view="month">Month</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="due_panel" id="tab_due" data-view="due">Cheque due</button>
         </div>
         <div class="period_nav">
             <button type="button" class="icon_btn" id="period_prev" aria-label="Previous day">‹</button>
@@ -146,7 +147,48 @@
                 <p class="empty" id="month_empty" hidden>No expenses recorded for this month.</p>
             </div>
         </section>
+
+        <section class="day_panel" id="due_panel" role="tabpanel" aria-labelledby="tab_due" hidden>
+            <div class="day_head">
+                <h2 class="panel_title">Cheques falling due</h2>
+            </div>
+            <div class="total_card">
+                <div>
+                    <span class="stat_label">Due this month</span>
+                    <span class="stat_value" id="due_total">Rs. 0.00</span>
+                </div>
+                <span class="count_badge" id="due_count">0 cheques</span>
+            </div>
+            <div class="calendar" id="due_calendar"></div>
+            <p class="table_hint">Click a day to see its cheques. Only written cheques with a due date appear here.</p>
+        </section>
     </main>
+
+    <dialog class="expense_dialog due_dialog" id="due_dialog" aria-labelledby="due_title">
+        <div class="expense_form">
+            <div class="day_head">
+                <h2 class="panel_title" id="due_title">Cheques due</h2>
+                <button type="button" class="btn" id="due_close">Close</button>
+            </div>
+            <p class="today_hint" id="due_summary"></p>
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Cheque no.</th>
+                            <th>Company</th>
+                            <th>Bill type</th>
+                            <th>Invoice no.</th>
+                            <th class="num">Amount</th>
+                            <th>Written on</th>
+                            <th>Issued</th>
+                        </tr>
+                    </thead>
+                    <tbody id="due_body"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
 
     <div class="row_menu" id="row_menu" role="menu" hidden>
         <button type="button" role="menuitem" id="menu_edit">Edit amount</button>

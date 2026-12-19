@@ -110,6 +110,24 @@ pub struct ExpenseRow {
     pub checks: Vec<ExpenseCheck>,
 }
 
+/// A written check that has a due date, with the expense it pays. Feeds the "Cheque due" calendar.
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct DueCheck {
+    pub check_id: i32,
+    pub exp_id: i32,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    pub check_number: Option<String>,
+    pub issued_date: Option<NaiveDate>,
+    pub check_due_date: NaiveDate,
+    /// The day the check was issued to the company. `None`: not issued yet.
+    pub handed_over_date: Option<NaiveDate>,
+    /// The expense's bill type.
+    pub name: String,
+    pub company: Option<String>,
+    pub invoice_number: Option<String>,
+}
+
 #[derive(serde::Serialize)]
 pub struct ExpensesDay {
     pub date: String,
@@ -152,6 +170,13 @@ pub async fn list_expenses(pool: State<'_, MySqlPool>, session: State<'_, Sessio
 pub async fn list_expenses_month(pool: State<'_, MySqlPool>, session: State<'_, Session>, date: NaiveDate) -> Result<ExpensesMonth, AppErrors> {
     require_admin(&session)?;
     expenses_in_month(pool.inner(), date).await
+}
+
+/// Checks falling due in the month that contains `date` (any day of the month works).
+#[tauri::command]
+pub async fn list_checks_due(pool: State<'_, MySqlPool>, session: State<'_, Session>, date: NaiveDate) -> Result<Vec<DueCheck>, AppErrors> {
+    require_admin(&session)?;
+    checks_due_in_month(pool.inner(), date).await
 }
 
 #[tauri::command]
@@ -663,6 +688,25 @@ pub async fn expenses_in_month(pool: &MySqlPool, date: NaiveDate) -> Result<Expe
 
     let total = expenses.iter().fold(Decimal::ZERO, |sum, e| sum + e.price);
     Ok(ExpensesMonth { year: start.year(), month: start.month(), total, expenses })
+}
+
+/// Written checks whose due date is in the month of `date`, soonest first. A check has no due
+/// date until it is written, and the due date is optional, so checks without one are not listed.
+pub async fn checks_due_in_month(pool: &MySqlPool, date: NaiveDate) -> Result<Vec<DueCheck>, AppErrors> {
+    let (start, next) = month_bounds(date)?;
+    sqlx::query_as::<_, DueCheck>("
+            SELECT c.check_id, c.exp_id, c.amount, c.check_number, c.issued_date, c.check_due_date,
+                   c.handed_over_date, e.name, e.company, e.invoice_number
+            FROM Expense_Checks c
+            JOIN Expens e ON e.exp_id = c.exp_id
+            WHERE c.status = 'ISSUED' AND c.check_due_date >= ? AND c.check_due_date < ?
+            ORDER BY c.check_due_date ASC, c.check_id ASC;
+        ")
+        .bind(start)
+        .bind(next)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
 pub async fn unpaid_cash(pool: &MySqlPool) -> Result<Vec<ExpenseRow>, AppErrors> {

@@ -34,6 +34,21 @@ export interface ExpenseCheck {
     handed_over_date: string | null,
 }
 
+/** A written check with a due date, and the expense it pays. */
+export interface DueCheck {
+    check_id: number;
+    exp_id: number;
+    amount: string;
+    check_number: string | null;
+    issued_date: string | null;
+    check_due_date: string;
+    /** The day it was issued to the company; `null` while not issued. */
+    handed_over_date: string | null;
+    name: string;
+    company: string | null;
+    invoice_number: string | null;
+}
+
 export interface ExpenseRow {
     exp_id: number,
     /** The bill type. */

@@ -227,3 +227,20 @@ td { vertical-align: top; }
 .add_check_form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .add_check_form .inline_input { width: 140px; }
 .add_check_form .form_msg { flex-basis: 100%; white-space: normal; }
+/* ---------- Cheque due: month calendar and the day popup ---------- */
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.cal_weekday { padding: 0 4px 2px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.cal_day {
+    display: flex; flex-direction: column; gap: 3px; min-height: 92px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: rgba(5,6,10,0.28); color: var(--text); font: inherit; text-align: left;
+}
+.cal_num { color: var(--muted); font-size: 12px; font-weight: 600; }
+.cal_day.today { border-color: var(--accent); box-shadow: var(--ring); }
+.cal_day.today .cal_num { color: var(--accent); }
+.cal_day.has_checks { cursor: pointer; background: var(--accent-soft); border-color: rgba(124,131,255,0.35); transition: border-color 0.15s, transform 0.15s; }
+.cal_day.has_checks:hover { border-color: var(--accent); transform: translateY(-1px); }
+.cal_day.has_checks:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--accent); }
+.cal_amount { margin-top: auto; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cal_count { color: var(--muted); font-size: 11px; }
+.due_dialog { width: min(900px, 94vw); }
