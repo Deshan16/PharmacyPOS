@@ -136,6 +136,7 @@
         </div>
         <div class="checkout_footer">
             <button class="btn btn_danger" id="cancel_checkout">Cancel checkout</button>
+            <button class="btn" id="pay_later" disabled>Pay later</button>
             <button class="btn btn_primary" id="next_customer" disabled>Next customer</button>
         </div>
     </div>
@@ -186,6 +187,12 @@
             <span class="drawer_icon drawer_icon-green" aria-hidden="true"><svg viewBox="0 0 24 24">
                     <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" />
                 </svg></span><span>Receipts</span>
+        </button>
+        <button class="drawer_item" data-label="pending" data-url="src/pending/page.html" data-title="Pending payments">
+            <span class="drawer_icon drawer_icon-amber" aria-hidden="true"><svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                </svg></span><span>Pending payments</span>
         </button>
         <button class="drawer_item" data-label="expired" data-url="src/expired/page.html" data-title="Expired batches">
             <span class="drawer_icon drawer_icon-rose" aria-hidden="true"><svg viewBox="0 0 24 24">

@@ -64,6 +64,8 @@ pub fn run() {
             billing::billing_get_product,
             billing::billing_get_batches,
             billing::add_order,
+            billing::list_pending_orders,
+            billing::complete_pending_order,
             inventory::inventory_get_product,
             inventory::inventory_get_batches,
             inventory::update_reorder_level,

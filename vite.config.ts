@@ -40,6 +40,7 @@ export default defineConfig(() => ({
 				expense: resolve(__dirname, "src/expenses/page.html"),
 				receipts: resolve(__dirname, "src/receipts/page.html"),
 				settings: resolve(__dirname, "src/settings/page.html"),
+				pending: resolve(__dirname, "src/pending/page.html"),
 			}
 		}
 	}

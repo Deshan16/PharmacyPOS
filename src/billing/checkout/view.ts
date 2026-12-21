@@ -23,6 +23,7 @@ const totalLabel = mustGet<HTMLSpanElement>("#checkout_total");
 const changeLabel = mustGet<HTMLSpanElement>("#change_amount");
 const printReceipt = mustGet<HTMLInputElement>("#print_receipt");
 const nextCustomerButton = mustGet<HTMLButtonElement>("#next_customer");
+const payLaterButton = mustGet<HTMLButtonElement>("#pay_later");
 const customerName = mustGet<HTMLInputElement>("#customer_name");
 const customerMobile = mustGet<HTMLInputElement>("#customer_mobile");
 
@@ -63,7 +64,9 @@ export function initCheckout(): void {
     discountType.addEventListener("change", renderCheckout);
     paymentMethod.addEventListener("change", renderCheckout);
     
-    nextCustomerButton.addEventListener("click", completeSale);
+    nextCustomerButton.addEventListener("click", () => completeSale(false));
+    payLaterButton.addEventListener("click", () => completeSale(true));
+    customerName.addEventListener("input", renderCheckout);
 }
 
 function readInput(): CheckoutInput {
@@ -115,6 +118,7 @@ function renderCheckout(): CheckoutResult {
     const mobileBad = !isMobileValid(customerMobile.value);
     customerMobile.classList.toggle("invalid", mobileBad);
     nextCustomerButton.disabled = saving || !result.canComplete || mobileBad;
+    payLaterButton.disabled = saving || mobileBad || customerName.value.trim() === '';
     
     return result;
 }
@@ -140,22 +144,24 @@ function closeCheckout(): void {
     resetCheckout();
 }
 
-async function completeSale(): Promise<void> {
+async function completeSale(payLater: boolean): Promise<void> {
     if (saving) return;
     
     const result = renderCheckout();
     
-    if (!result.canComplete || !isMobileValid(customerMobile.value)) return;
+    if (!isMobileValid(customerMobile.value)) return;
+    if (payLater ? customerName.value.trim() === '' : !result.canComplete) return;
     
     saving = true;
     nextCustomerButton.disabled = true;
+    payLaterButton.disabled = true;
     
     try {
         const order: Order = {
             total_amount: cart.totalValue().toFixed(2),
             discount: result.discount.toFixed(2),
-            payment_method: paymentMethod.value,
-            status: STATUS_COMPLETE,
+            payment_method: payLater ? "pending" : paymentMethod.value,
+            status: payLater ? "pending" : STATUS_COMPLETE,
             amount_paid: (result.paid ?? result.payable).toFixed(2),
             customer_name: optionalText(customerName.value),
             customer_mobile: optionalText(customerMobile.value),

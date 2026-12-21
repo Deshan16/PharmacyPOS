@@ -40,7 +40,7 @@ const LOGO_MAX_H = 32;
 /** What a receipt needs from an order. The amount handed over is not part of it. */
 export type ReceiptOrder = Omit<Order, "amount_paid">;
 
-export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment" };
+export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment", pending: "Pay later" };
 
 // ---------------------------------------------------------------------------------------------
 // Logo

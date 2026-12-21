@@ -1,0 +1,63 @@
+/** Unpaid orders: choose how the customer paid, then mark the order as paid. */
+
+import { invoke } from "@tauri-apps/api/core";
+import Decimal from "decimal.js";
+import { requireUser } from "../auth";
+import { formatMoney, mustGet } from "../utilities";
+
+interface PendingOrder {
+    order_id: number;
+    order_date: string;
+    customer_name: string | null;
+    customer_mobile: string | null;
+    payable: string;
+}
+
+const rows = mustGet<HTMLTableSectionElement>("#rows");
+
+function row(order: PendingOrder): HTMLTableRowElement {
+    const tr = document.createElement("tr");
+    const texts = [`#${order.order_id}`, order.order_date, order.customer_name ?? "-",
+        order.customer_mobile ?? "-", formatMoney(new Decimal(order.payable))];
+    for (const text of texts) tr.insertCell().textContent = text;
+
+    const method = document.createElement("select");
+    method.add(new Option("Cash", "cash"));
+    method.add(new Option("Card", "card"));
+    method.add(new Option("QR Payment", "qr"));
+    tr.insertCell().append(method);
+
+    // Two clicks, so an order is not marked paid by accident.
+    const button = document.createElement("button");
+    button.className = "btn btn_primary";
+    button.textContent = "Mark paid";
+    button.addEventListener("click", async () => {
+        if (button.textContent === "Mark paid") {
+            button.textContent = "Confirm";
+            return;
+        }
+        button.disabled = true;
+        try {
+            await invoke("complete_pending_order", { orderId: order.order_id, paymentMethod: method.value });
+        } catch (err) {
+            alert(err);
+        }
+        await load();
+    });
+    tr.insertCell().append(button);
+    return tr;
+}
+
+async function load(): Promise<void> {
+    try {
+        const orders = await invoke<PendingOrder[]>("list_pending_orders");
+        rows.replaceChildren(...orders.map(row));
+    } catch (err) {
+        alert(err);
+    }
+}
+
+await requireUser();
+mustGet<HTMLButtonElement>("#refresh").addEventListener("click", load);
+window.addEventListener("focus", load);
+await load();

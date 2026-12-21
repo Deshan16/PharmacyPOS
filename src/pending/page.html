@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pending payments</title>
+    <link rel="stylesheet" href="../styles.css">
+    <script type="module" src="script.ts"></script>
+</head>
+
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Pending payments</span></div>
+        <button id="refresh" aria-label="Refresh">↻</button>
+    </div>
+    <table>
+        <thead>
+            <tr><th>Bill</th><th>Date</th><th>Customer</th><th>Mobile</th><th>Total</th><th>Paid by</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+    </table>
+</body>
+
+</html>
