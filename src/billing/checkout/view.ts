@@ -173,14 +173,12 @@ async function completeSale(): Promise<void> {
         
         // From here the sale IS saved in the database. Empty the cart right away, so a
         // problem with the receipt can never lead to the same bill being sold twice.
-        const paid = (result.paid ?? result.payable).toFixed(2);
-        const change = (result.change ?? new Decimal(0)).toFixed(2);
         cart.clear();
         closeCheckout();
         
         if (printReceipt.checked) {
             try {
-                await saveReceipt(await makeReceipts(orderInfo, order, paid, change), orderInfo.order_id);
+                await saveReceipt(await makeReceipts(orderInfo, order), orderInfo.order_id);
             } catch (err) {
                 alert(`Bill #${orderInfo.order_id} was saved, but its receipt could not be written: ${err}`);
             }

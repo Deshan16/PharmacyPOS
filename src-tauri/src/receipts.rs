@@ -30,8 +30,6 @@ pub struct Receipt {
     pub total_amount: Decimal,
     #[serde(with = "rust_decimal::serde::str")]
     pub discount: Decimal,
-    /// `None` for sales made before this was stored.
-    pub amount_paid: Option<Decimal>,
     pub payment_method: String,
     pub customer_name: Option<String>,
     pub customer_mobile: Option<String>,
@@ -62,7 +60,7 @@ pub async fn get_recent_receipts(pool: State<'_, MySqlPool>, session: State<'_, 
     let mut receipts = sqlx::query_as::<_, Receipt>("
             SELECT o.order_id, o.order_date, o.order_time,
                 COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS cashier,
-                o.total_amount, o.discount, o.amount_paid, o.payment_method,
+                o.total_amount, o.discount, o.payment_method,
                 o.customer_name, o.customer_mobile
             FROM Orders o
             JOIN Users u ON u.user_id = o.user_id

@@ -3,15 +3,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
-import type { Order, OrderInfo, OrderItem } from "../billing/cart";
-import { dayMonthYear, logoUrl, makeReceipts, num, PAYMENT_LABEL, quantityText, saveReceipt } from "../billing/receipt";
+import type { OrderInfo, OrderItem } from "../billing/cart";
+import { dayMonthYear, logoUrl, makeReceipts, num, PAYMENT_LABEL, quantityText, type ReceiptOrder, saveReceipt } from "../billing/receipt";
 import { SHOP } from "../billing/shop";
 import { formatMoney, mustGet } from "../utilities";
 
 interface Receipt extends OrderInfo {
     total_amount: string;
     discount: string;
-    amount_paid: string | null;
     payment_method: string;
     customer_name: string | null;
     customer_mobile: string | null;
@@ -30,11 +29,6 @@ let today = "";
 let selectedId: number | null = null;
 
 const payable = (r: Receipt) => new Decimal(r.total_amount).minus(r.discount);
-
-/** What was handed over. Card and QR are always exact; old cash sales are unknown (`null`). */
-const paidFor = (r: Receipt): Decimal | null =>
-    r.amount_paid !== null ? new Decimal(r.amount_paid)
-        : r.payment_method === "cash" ? null : payable(r);
 
 function el(tag: string, text = "", className = ""): HTMLElement {
     const node = document.createElement(tag);
@@ -134,15 +128,7 @@ function renderPaper(): void {
     }
     field("Total:", rs(payable(r)), "strong");
     
-    const method = PAYMENT_LABEL[r.payment_method] ?? r.payment_method;
-    const paid = paidFor(r);
-    if (paid === null) {
-        field("Payment:", method);
-    } else {
-        field(`${method} (${dayMonthYear(r.order_date)}):`, rs(paid));
-        field("Total paid:", rs(paid));
-        if (r.payment_method === "cash") field("Change:", rs(paid.minus(payable(r))));
-    }
+    field("Payment:", PAYMENT_LABEL[r.payment_method] ?? r.payment_method);
     rule();
     add(SHOP.footer, "center strong");
 }
@@ -154,17 +140,12 @@ async function printSelected(): Promise<void> {
     
     printButton.disabled = true;
     try {
-        const order: Order = {
+        const order: ReceiptOrder = {
             ...r,
             status: "completed",
-            amount_paid: r.amount_paid ?? "",
             items: r.items.map((item) => ({ ...item, batch_id: 0 })),
         };
-        const paid = paidFor(r);
-        const change = paid ? paid.minus(payable(r)).toFixed(2) : "0.00";
-        const bytes = await makeReceipts(r, order, paid?.toFixed(2) ?? null, change);
-        // An old cash sale has no stored amount: don't overwrite its more complete original.
-        const path = await saveReceipt(bytes, r.order_id, paid ? "" : "-copy");
+        const path = await saveReceipt(await makeReceipts(r, order), r.order_id);
         status.textContent = `Saved to Documents/${path}`;
     } catch (err) {
         status.textContent = "";

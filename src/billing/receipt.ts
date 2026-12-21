@@ -37,6 +37,9 @@ const COL_QTY = COL_UP - 22;
 const LOGO_MAX_W = 36;
 const LOGO_MAX_H = 32;
 
+/** What a receipt needs from an order. The amount handed over is not part of it. */
+export type ReceiptOrder = Omit<Order, "amount_paid">;
+
 export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment" };
 
 // ---------------------------------------------------------------------------------------------
@@ -124,7 +127,7 @@ export const quantityText = (value: Decimal): string =>
  *
  * @returns The y position (mm) just below the last line, so the caller can size the page.
  */
-export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid: string | null, change: string, logo: Logo | null): number {
+export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: ReceiptOrder, logo: Logo | null): number {
     const subtotal = new Decimal(order.total_amount);
     const discount = new Decimal(order.discount);
     const payable = subtotal.minus(discount);
@@ -226,16 +229,7 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid
     }
     field("Total:", rs(payable), true);
     
-    const method = PAYMENT_LABEL[order.payment_method] ?? order.payment_method;
-    if (paid === null) {
-        // Sales made before the amount paid was stored: don't print a figure we don't know.
-        field("Payment:", method);
-    } else {
-        const amountPaid = new Decimal(paid);
-        field(`${method} (${dayMonthYear(orderInfo.order_date)}):`, rs(amountPaid));
-        field("Total paid:", rs(amountPaid));
-        if (order.payment_method === "cash") field("Change:", rs(new Decimal(change)));
-    }
+    field("Payment:", PAYMENT_LABEL[order.payment_method] ?? order.payment_method);
     rule();
     
     centered(SHOP.footer, FONT, true);
@@ -248,20 +242,18 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: Order, paid
  *
  * @param orderInfo - Order number, date, time and cashier returned by `add_order`.
  * @param orderDetails - The order that was saved: items, discount, payment method, customer details.
- * @param paid - Formatted decimal string of the amount tendered by the customer.
- * @param change - Formatted decimal string of the change returned to the customer.
  * @returns Raw PDF file bytes ready to be written to disk or sent to a printer.
  */
-export async function makeReceipts(orderInfo: OrderInfo, orderDetails: Order, paid: string | null, change: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function makeReceipts(orderInfo: OrderInfo, orderDetails: ReceiptOrder): Promise<Uint8Array<ArrayBuffer>> {
     const logo = await getLogo();
     
     // Pass 1: draw on a very tall page just to learn how tall the receipt is.
     const probe = new jsPDF({ unit: "mm", format: [W, 2000] });
-    const bottom = drawReceipt(probe, orderInfo, orderDetails, paid, change, logo);
+    const bottom = drawReceipt(probe, orderInfo, orderDetails, logo);
     
     // Pass 2: draw again on a page of exactly that height.
     const doc = new jsPDF({ unit: "mm", format: [W, Math.max(bottom + M, W + 1)] });
-    drawReceipt(doc, orderInfo, orderDetails, paid, change, logo);
+    drawReceipt(doc, orderInfo, orderDetails, logo);
     
     return new Uint8Array(doc.output("arraybuffer"));
 }

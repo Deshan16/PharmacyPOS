@@ -81,7 +81,7 @@ pub struct Order {
     pub status: String,
     #[serde(with = "rust_decimal::serde::str")]
     pub discount: Decimal,
-    /// Money handed over. Only used for cash; card and QR are always the exact amount.
+    /// Money handed over. Only checked for cash (it must cover the bill); never stored.
     #[serde(with = "rust_decimal::serde::str")]
     pub amount_paid: Decimal,
     /// Optional. Blank text is stored as `NULL`.
@@ -276,8 +276,8 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     // 2. Order header.
     let res1 = sqlx::query("
             INSERT INTO Orders (order_date, order_time, total_amount, payment_method, order_status, discount,
-                                customer_name, customer_mobile, user_id, amount_paid)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                customer_name, customer_mobile, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(now.date_naive())
         .bind(now.time())
@@ -288,7 +288,6 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         .bind(&customer_name)
         .bind(&customer_mobile)
         .bind(user.user_id)
-        .bind(amount_paid)
         .execute(&mut *tx)
         .await
         .map_err(update_err)?;

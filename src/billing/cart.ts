@@ -22,7 +22,7 @@ export interface Order {
 	/** Decimal string representation of the applied discount. */
 	discount: string;
 	payment_method: string;
-	/** Money handed over, stored so the receipt can be reprinted exactly. */
+	/** Money handed over. The backend checks that cash covers the bill; it is not stored. */
 	amount_paid: string;
 	status: string;
 	/** Typed in the checkout window; `null` when left blank (receipt prints "Walk-In Customer"). */
