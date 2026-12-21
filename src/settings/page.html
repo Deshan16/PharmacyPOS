@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+</head>
+
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Settings</span></div>
+    </div>
+
+    <main class="settings_page">
+        <form class="settings_card" id="reminder_form" novalidate>
+            <div>
+                <h2 class="panel_title">Cheque reminders</h2>
+                <p class="settings_hint">A reminder pops up for cheques that are allocated but not written yet, and
+                    repeats until each one is marked written. The app must be open to show it.</p>
+            </div>
+
+            <fieldset class="settings_group">
+                <legend>Start reminding</legend>
+                <div class="choice_row" role="radiogroup" aria-label="Start reminding">
+                    <label class="choice"><input type="radio" name="start_mode" value="all_day"><span>All day</span></label>
+                    <label class="choice"><input type="radio" name="start_mode" value="from_time"><span>From a set time</span></label>
+                </div>
+                <div class="time_row" id="time_row">
+                    <label class="field time_field"><span class="sr_only">Start time</span><input type="time" id="start_time" step="60" required></label>
+                    <div class="presets" id="presets" aria-label="Quick times"></div>
+                </div>
+            </fieldset>
+
+            <label class="field">
+                <span>Repeat every</span>
+                <select id="repeat_minutes"></select>
+            </label>
+
+            <p class="summary" id="summary" role="status"></p>
+
+            <div class="settings_actions">
+                <p class="form_msg" id="settings_msg" hidden></p>
+                <button type="submit" class="btn btn_primary" id="save_button">Save</button>
+            </div>
+        </form>
+    </main>
+</body>
+
+</html>

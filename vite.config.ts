@@ -39,6 +39,7 @@ export default defineConfig(() => ({
 				user: resolve(__dirname, "src/user/page.html"),
 				expense: resolve(__dirname, "src/expenses/page.html"),
 				receipts: resolve(__dirname, "src/receipts/page.html"),
+				settings: resolve(__dirname, "src/settings/page.html"),
 			}
 		}
 	}
