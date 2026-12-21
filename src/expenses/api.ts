@@ -31,10 +31,6 @@ export function handOverExpenseCheck(checkId: number, handedOverDate: string): P
     return invoke("hand_over_expense_check", { checkId: checkId, handedOverDate: handedOverDate });
 }
 
-export function rescheduleExpenseCheck(checkId: number, plannedDate: string): Promise<void> {
-    return invoke("reschedule_expense_check", { checkId: checkId, plannedDate: plannedDate });
-}
-
 export function listUnpaidCash(): Promise<ExpenseRow[]> {
     return invoke<ExpenseRow[]>("list_unpaid_cash");
 }
@@ -51,8 +47,8 @@ export function listUnallocatedChecks(): Promise<ExpenseRow[]> {
     return invoke<ExpenseRow[]>("list_unallocated_checks");
 }
 
-export function addExpenseCheck(expId: number, amount: string, plannedDate: string): Promise<void> {
-    return invoke("add_expense_check", { expId: expId, amount: amount, plannedDate: plannedDate });
+export function addExpenseCheck(expId: number, amount: string): Promise<void> {
+    return invoke("add_expense_check", { expId: expId, amount: amount });
 }
 
 export function editExpenseAmount(expId: number, amount: string): Promise<void> {

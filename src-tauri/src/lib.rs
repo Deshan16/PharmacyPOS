@@ -82,7 +82,6 @@ pub fn run() {
             expenses::delete_expense,
             expenses::issue_expense_check,
             expenses::hand_over_expense_check,
-            expenses::reschedule_expense_check,
             expenses::get_expense_settings,
             expenses::update_daily_check_limit,
             expenses::list_unpaid_cash,

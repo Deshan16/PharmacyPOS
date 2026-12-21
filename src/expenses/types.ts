@@ -1,9 +1,8 @@
 /** Shapes sent to and received from the backend. */
 
-/** One planned check of a new expense: how much, and the day it is meant to be written. */
+/** One check of a new expense: how much. It is allocated for today. */
 export interface NewCheck {
     amount: string,
-    planned_date: string,
 }
 
 export interface NewExpense {
@@ -23,9 +22,7 @@ export interface ExpenseCheck {
     check_id: number,
     exp_id: number,
     amount: string,
-    /** The day this check is meant to be written, `YYYY-MM-DD`. */
-    planned_date: string,
-    /** `ALLOCATED`: planned, not written yet. `ISSUED`: written. */
+    /** `ALLOCATED`: waiting to be written (the evening reminder covers it). `ISSUED`: written. */
     status: "ALLOCATED" | "ISSUED",
     check_number: string | null,
     issued_date: string | null,

@@ -76,7 +76,7 @@ export function validateForm(): NewExpense | null {
     // Each check needs an amount and a day, and together they must not exceed the amount.
     const { checks, badInput } = paymentMethod === "CHECK" ? readChecks() : { checks: [], badInput: null };
     let allocProblem: string | null = null;
-    if (badInput) allocProblem = "Each cheque needs an amount and a day that is today or later";
+    if (badInput) allocProblem = "Each cheque needs an amount of more than 0, with no more than 2 decimal places";
     else if (paymentMethod === "CHECK" && price !== null && !problems.price && allocatedTotal().gt(price)) {
         allocProblem = `The cheques add up to more than ${formatMoney(price)} (now ${formatMoney(allocatedTotal())})`;
     }

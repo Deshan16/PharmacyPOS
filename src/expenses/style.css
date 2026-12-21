@@ -54,7 +54,7 @@
 .alloc_summary.ok { color: var(--success); }
 .alloc_summary.over { color: var(--critical-edge); }
 .alloc_rows { display: flex; flex-direction: column; gap: 10px; }
-.alloc_row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.alloc_row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .alloc_row .delete_btn { height: 42px; }
 .check_fields > .btn { align-self: flex-start; }
 
@@ -199,8 +199,6 @@ td { vertical-align: top; }
     .check_limit_card { grid-template-columns: 1fr; }
     .limit_form { grid-template-columns: 1fr; }
     .day_head { align-items: flex-start; flex-direction: column; }
-    .alloc_row { grid-template-columns: 1fr 1fr; }
-    .alloc_row .alloc_remove { grid-column: 1 / -1; }
     .detail_box { padding: 14px; }
     .limit_actions { flex-wrap: wrap; }
     .tabs_bar { align-items: stretch; flex-direction: column; padding: 12px 14px; }

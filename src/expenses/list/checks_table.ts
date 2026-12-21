@@ -1,8 +1,8 @@
-/** The table of an expense's checks: "Mark written" / "Move day" before writing, "Mark issued" after. */
+/** The table of an expense's checks: "Mark written" before writing, "Mark issued" after. */
 
 import Decimal from "decimal.js";
 import { formatMoney } from "../../utilities";
-import { handOverExpenseCheck, issueExpenseCheck, rescheduleExpenseCheck } from "../api";
+import { handOverExpenseCheck, issueExpenseCheck } from "../api";
 import { unallocated } from "../calc";
 import { CHECK_NUMBER_MAX } from "../constants";
 import { element, inlineInput, smallButton, textCell } from "../dom";
@@ -10,7 +10,7 @@ import { formatIsoDay, toIso } from "../format";
 import type { ExpenseCheck, ExpenseRow } from "../types";
 import { addCheckControl } from "./add_check";
 
-type Mode = "issue" | "move" | "handover";
+type Mode = "issue" | "handover";
 
 /** The check being edited inline right now (only one at a time). */
 let checkEdit: { checkId: number, mode: Mode } | null = null;
@@ -47,24 +47,6 @@ function statusPills(check: ExpenseCheck): HTMLElement {
 
 function dateCell(row: HTMLTableRowElement, value: string | null): void {
     textCell(row, value ? formatIsoDay(value) : null, "check_date");
-}
-
-/** "Write on": the planned day, or a date box while moving the check. */
-function plannedCell(row: HTMLTableRowElement, check: ExpenseCheck, mode: Mode | null): Editor | null {
-    if (mode !== "move") {
-        dateCell(row, check.planned_date);
-        return null;
-    }
-    const input = inlineInput("date", check.planned_date);
-    input.min = toIso(new Date());
-    row.insertCell().appendChild(input);
-    return {
-        focus: input,
-        save: () => {
-            if (!input.value || input.value < toIso(new Date())) invalid(input, "Pick today or a later day");
-            return rescheduleExpenseCheck(check.check_id, input.value);
-        },
-    };
 }
 
 /** "Check no.", "Written on", "Check due": boxes while marking the check written. */
@@ -189,7 +171,7 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
     const wrap = element("div", "checks_scroll");
     const table = element("table", "checks_table");
     const headRow = table.createTHead().insertRow();
-    ["Amount", "Status", "Write on", "Cheque no.", "Written on", "Cheque due", "Issued on", ""].forEach((title, index) => {
+    ["Amount", "Status", "Cheque no.", "Written on", "Cheque due", "Issued on", ""].forEach((title, index) => {
         headRow.appendChild(element("th", index === 0 ? "num" : "", title));
     });
     const body = table.createTBody();
@@ -202,11 +184,10 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
 
         textCell(row, formatMoney(new Decimal(check.amount)), "num");
         row.insertCell().appendChild(statusPills(check));
-        // The order of these three calls is the order of the columns.
-        const move = plannedCell(row, check, mode);
+        // The order of these two calls is the order of the columns.
         const issue = writtenCells(row, check, mode);
         const handOver = handOverCell(row, check, mode);
-        const editor = move ?? issue ?? handOver;
+        const editor = issue ?? handOver;
 
         const actions = row.insertCell();
         actions.className = "check_actions";
@@ -218,10 +199,7 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
         } else if (check.status === "ISSUED") {
             actions.append(modeButton("Mark issued", check, "handover", rerender, true));
         } else {
-            actions.append(
-                modeButton("Mark written", check, "issue", rerender, true),
-                modeButton("Move day", check, "move", rerender),
-            );
+            actions.append(modeButton("Mark written", check, "issue", rerender, true));
         }
     }
 }

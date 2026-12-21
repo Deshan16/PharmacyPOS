@@ -11,7 +11,7 @@
 //! A cash expense is paid at once, or *later* on an agreed day (`cash_pay_date`). Until it is
 //! marked paid (`cash_paid_date`) it is money still owed and does not leave the cash drawer.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
@@ -35,12 +35,12 @@ const CHECKS_MAX: usize = 50;
 // const ALLOCATED: &str = "ALLOCATED";
 const ISSUED: &str = "ISSUED";
 
-/// One planned check of a new expense: how much, and the day it is meant to be written.
+/// One check of a new expense: how much. It is allocated for today, and the evening reminder
+/// (see `reminders.rs`) asks for it to be written until it is.
 #[derive(serde::Deserialize)]
 pub struct NewCheck {
     #[serde(with = "rust_decimal::serde::str")]
     pub amount: Decimal,
-    pub planned_date: NaiveDate,
 }
 
 /// Payload received from the frontend.
@@ -213,18 +213,6 @@ pub async fn hand_over_expense_check(
     hand_over_check(pool.inner(), Local::now().date_naive(), check_id, handed_over_date).await
 }
 
-/// Moves an allocated check to another day it is meant to be written.
-#[tauri::command]
-pub async fn reschedule_expense_check(
-    pool: State<'_, MySqlPool>,
-    session: State<'_, Session>,
-    check_id: i32,
-    planned_date: NaiveDate,
-) -> Result<(), AppErrors> {
-    require_admin(&session)?;
-    move_check(pool.inner(), Local::now().date_naive(), check_id, planned_date).await
-}
-
 /// Every cash expense still owed, whenever it was recorded, earliest pay day first.
 #[tauri::command]
 pub async fn list_unpaid_cash(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<ExpenseRow>, AppErrors> {
@@ -252,9 +240,9 @@ pub async fn list_unallocated_checks(pool: State<'_, MySqlPool>, session: State<
 }
 
 #[tauri::command]
-pub async fn add_expense_check(pool: State<'_, MySqlPool>, session: State<'_, Session>, exp_id: i32, amount: String, planned_date: NaiveDate) -> Result<(), AppErrors> {
+pub async fn add_expense_check(pool: State<'_, MySqlPool>, session: State<'_, Session>, exp_id: i32, amount: String) -> Result<(), AppErrors> {
     require_admin(&session)?;
-    add_check(pool.inner(), Local::now().date_naive(), exp_id, parse_amount(&amount)?, planned_date).await
+    add_check(pool.inner(), Local::now().date_naive(), exp_id, parse_amount(&amount)?).await
 }
 
 #[tauri::command]
@@ -375,9 +363,6 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
         let mut allocated = Decimal::ZERO;
         for check in &expense.checks {
             check_amount(check.amount, "A cheque amount")?;
-            if check.planned_date < today {
-                return Err(invalid("A cheque cannot be planned for a day that has already passed"));
-            }
             allocated += check.amount;
         }
         if allocated > expense.price {
@@ -414,8 +399,8 @@ async fn read_limit_locked(conn: &mut sqlx::MySqlConnection) -> Result<Decimal, 
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
-/// Total value of checks counted on `day`: allocated checks planned for it plus checks written on it.
-/// `skip_check_id` leaves one check out (the one being moved or issued); pass 0 to leave none out.
+/// Total value of checks counted on `day`: checks allocated on it and not written yet, plus checks written on it.
+/// `skip_check_id` leaves one check out (the one being issued); pass 0 to leave none out.
 async fn day_check_total(conn: &mut sqlx::MySqlConnection, day: NaiveDate, skip_check_id: i32) -> Result<Decimal, AppErrors> {
     sqlx::query_scalar::<_, Decimal>("
             SELECT COALESCE(SUM(amount), 0.00) FROM Expense_Checks
@@ -438,7 +423,7 @@ fn limit_error(day: NaiveDate, already: Decimal, adding: Decimal, limit: Decimal
 }
 
 /// Validates and saves an expense and, for a check expense, its allocated checks.
-/// Everything is saved in one transaction, and the daily limit is checked for every planned day first.
+/// Everything is saved in one transaction, and the daily limit is checked for today first.
 pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, expense: NewExpense) -> Result<(), AppErrors> {
     let today = now.date();
     let clean = validate(&expense, today)?;
@@ -446,15 +431,10 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
 
     if expense.payment_method == "CHECK" {
         let limit = read_limit_locked(&mut *tx).await?;
-        let mut adding_per_day: BTreeMap<NaiveDate, Decimal> = BTreeMap::new();
-        for check in &expense.checks {
-            *adding_per_day.entry(check.planned_date).or_insert(Decimal::ZERO) += check.amount;
-        }
-        for (day, adding) in adding_per_day {
-            let already = day_check_total(&mut *tx, day, 0).await?;
-            if already + adding > limit {
-                return Err(limit_error(day, already, adding, limit));
-            }
+        let adding: Decimal = expense.checks.iter().map(|check| check.amount).sum();
+        let already = day_check_total(&mut *tx, today, 0).await?;
+        if already + adding > limit {
+            return Err(limit_error(today, already, adding, limit));
         }
     }
 
@@ -484,7 +464,7 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
         sqlx::query("INSERT INTO Expense_Checks (exp_id, amount, planned_date) VALUES (?, ?, ?);")
             .bind(exp_id)
             .bind(check.amount)
-            .bind(check.planned_date)
+            .bind(today)
             .execute(&mut *tx)
             .await
             .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
@@ -595,31 +575,6 @@ pub async fn hand_over_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, 
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
 
     tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))
-}
-
-/// Moves an allocated check to another planned day, if that day still has room under the limit.
-pub async fn move_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, planned_date: NaiveDate) -> Result<(), AppErrors> {
-    if planned_date < today {
-        return Err(AppErrors::InvalidInput("A cheque cannot be planned for a day that has already passed".to_string()));
-    }
-
-    let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    let limit = read_limit_locked(&mut *tx).await?;
-    let amount = lock_allocated_check(&mut *tx, check_id).await?;
-    let already = day_check_total(&mut *tx, planned_date, check_id).await?;
-    if already + amount > limit {
-        return Err(limit_error(planned_date, already, amount, limit));
-    }
-
-    sqlx::query("UPDATE Expense_Checks SET planned_date = ? WHERE check_id = ?;")
-        .bind(planned_date)
-        .bind(check_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
-
-    tx.commit().await.map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
-    Ok(())
 }
 
 /// The columns and joins shared by the day and month lists. A macro (not a `const`) so it can be
@@ -801,13 +756,10 @@ async fn lock_expense(conn: &mut sqlx::MySqlConnection, exp_id: i32) -> Result<(
     Ok((price, method, allocated, count))
 }
 
-/// Allocates one more check to a check expense, within its remaining amount and the day's limit.
-pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: Decimal, planned_date: NaiveDate) -> Result<(), AppErrors> {
+/// Allocates one more check to a check expense for today, within its remaining amount and the day's limit.
+pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: Decimal) -> Result<(), AppErrors> {
     let invalid = |msg: String| AppErrors::InvalidInput(msg);
     check_amount(amount, "A cheque amount")?;
-    if planned_date < today {
-        return Err(invalid("A cheque cannot be planned for a day that has already passed".to_string()));
-    }
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     let limit = read_limit_locked(&mut *tx).await?;
@@ -821,15 +773,15 @@ pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: 
     if allocated + amount > price {
         return Err(invalid(format!("Only Rs. {:.2} is left to allocate on this expense", price - allocated)));
     }
-    let already = day_check_total(&mut *tx, planned_date, 0).await?;
+    let already = day_check_total(&mut *tx, today, 0).await?;
     if already + amount > limit {
-        return Err(limit_error(planned_date, already, amount, limit));
+        return Err(limit_error(today, already, amount, limit));
     }
 
     sqlx::query("INSERT INTO Expense_Checks (exp_id, amount, planned_date) VALUES (?, ?, ?);")
         .bind(exp_id)
         .bind(amount)
-        .bind(planned_date)
+        .bind(today)
         .execute(&mut *tx)
         .await
         .map_err(|e| AppErrors::FailedToUpdateDatabase(e.to_string()))?;
@@ -901,16 +853,16 @@ mod tests {
         }
     }
 
-    fn check_of(cents: i64, day: NaiveDate) -> NewCheck { NewCheck { amount: money(cents), planned_date: day } }
+    fn check_of(cents: i64) -> NewCheck { NewCheck { amount: money(cents) } }
 
-    /// Rs. 125,000 paid as 40,000 + 40,000 + 45,000 on three different days.
+    /// Rs. 125,000 paid as 40,000 + 40,000 + 45,000.
     fn by_check() -> NewExpense {
         NewExpense {
             payment_method: "CHECK".into(), company: Some("Abc Pharma".into()), invoice_number: Some("INV-77".into()),
             checks: vec![
-                check_of(40_000_00, date(2026, 12, 16)),
-                check_of(40_000_00, date(2026, 12, 18)),
-                check_of(45_000_00, date(2026, 12, 21)),
+                check_of(40_000_00),
+                check_of(40_000_00),
+                check_of(45_000_00),
             ],
             ..cash()
         }
@@ -964,29 +916,27 @@ mod tests {
     fn a_check_expense_split_into_checks_that_add_up_is_fine() {
         assert!(validate(&by_check(), today()).is_ok());
         // a single check for the whole amount is fine too
-        let single = NewExpense { checks: vec![check_of(125_000_00, today())], ..by_check() };
+        let single = NewExpense { checks: vec![check_of(125_000_00)], ..by_check() };
         assert!(validate(&single, today()).is_ok());
     }
 
     #[test]
     fn checks_can_cover_part_or_none_of_the_amount_but_never_more() {
         assert!(validate(&NewExpense { checks: vec![], ..by_check() }, today()).is_ok());
-        assert!(validate(&NewExpense { checks: vec![check_of(10_000_00, today())], ..by_check() }, today()).is_ok());
-        let over = NewExpense { checks: vec![check_of(125_000_01, today())], ..by_check() };
+        assert!(validate(&NewExpense { checks: vec![check_of(10_000_00)], ..by_check() }, today()).is_ok());
+        let over = NewExpense { checks: vec![check_of(125_000_01)], ..by_check() };
         assert!(message(validate(&over, today())).starts_with("The cheques add up to more than the amount"));
     }
 
     #[test]
-    fn each_check_needs_a_positive_amount_and_a_day_that_has_not_passed() {
-        let zero = NewExpense { checks: vec![check_of(0, today()), check_of(125_000_00, today())], ..by_check() };
+    fn each_check_needs_a_positive_amount() {
+        let zero = NewExpense { checks: vec![check_of(0), check_of(125_000_00)], ..by_check() };
         assert_eq!(message(validate(&zero, today())), "A cheque amount must be more than 0");
-        let past = NewExpense { checks: vec![check_of(125_000_00, date(2026, 12, 15))], ..by_check() };
-        assert_eq!(message(validate(&past, today())), "A cheque cannot be planned for a day that has already passed");
     }
 
     #[test]
     fn cash_cannot_carry_checks() {
-        let cash_with_checks = NewExpense { checks: vec![check_of(125_000_00, today())], ..cash() };
+        let cash_with_checks = NewExpense { checks: vec![check_of(125_000_00)], ..cash() };
         assert_eq!(message(validate(&cash_with_checks, today())), "Cash expenses cannot have cheques");
     }
 
