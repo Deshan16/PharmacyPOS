@@ -11,6 +11,7 @@ mod utility;
 mod expenses;
 mod receipts;
 mod reminders;
+
 use sqlx::mysql::MySqlPoolOptions;
 use tauri::Manager;
 use std::io::Write;

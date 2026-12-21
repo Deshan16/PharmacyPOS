@@ -29,6 +29,8 @@ export interface ExpenseCheck {
     check_due_date: string | null,
     /** The day the written check was issued to the company; `null` while not issued. */
     handed_over_date: string | null,
+    /** Takes its day's cheques past the daily limit: shown in red. */
+    over_limit: boolean,
 }
 
 /** A written check with a due date, and the expense it pays. */

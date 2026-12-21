@@ -1,4 +1,4 @@
-/** The table of an expense's checks: "Mark written" before writing, "Mark issued" after. */
+/** The table of an expense's checks: "Mark written" before writing, "Mark issued" after. Cheques over the daily limit are red. */
 
 import Decimal from "decimal.js";
 import { formatMoney } from "../../utilities";
@@ -180,6 +180,10 @@ export function renderChecks(box: HTMLElement, expense: ExpenseRow, onChange: ()
 
     for (const check of expense.checks) {
         const row = body.insertRow();
+        if (check.over_limit) {
+            row.classList.add("over_limit");
+            row.title = "This cheque takes its day over the daily cheque limit";
+        }
         const mode = checkEdit?.checkId === check.check_id ? checkEdit.mode : null;
 
         textCell(row, formatMoney(new Decimal(check.amount)), "num");

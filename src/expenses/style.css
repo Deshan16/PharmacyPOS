@@ -181,6 +181,9 @@ td { vertical-align: top; }
 .checks_table { width: 100%; min-width: 760px; border-collapse: collapse; }
 .checks_table th, .checks_table td { padding: 9px 10px; vertical-align: middle; font-size: 13px; }
 .checks_table th { white-space: nowrap; }
+/* a cheque that takes its day past the daily limit */
+.checks_table tr.over_limit td { color: var(--critical-edge); background: rgba(251,75,98,0.07); }
+.checks_table tr.over_limit td:first-child { box-shadow: inset 3px 0 0 var(--critical-edge); font-weight: 650; }
 .check_actions { white-space: nowrap; text-align: right; }
 .check_actions .btn + .btn { margin-left: 6px; }
 .check_actions .inline_input { width: auto; margin-right: 6px; }

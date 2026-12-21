@@ -4,14 +4,16 @@
 //! (`Expense_Checks`): each is *allocated* (an amount and the day it is meant to be written) when
 //! the expense is added or on any later day, never adding up to more than the expense, and later marked *issued* when the check is actually written.
 //!
-//! Every day has a configurable maximum total value of checks. An allocated check counts on its
-//! planned day and an issued check on the day it was written. Each time a check is allocated,
-//! moved to another day or issued, that day's total is checked against the limit.
+//! Every day has a configurable limit on the total value of checks. An allocated check counts on
+//! its planned day and a written check on the day it was written. The limit never stops a check
+//! from being added or written (a client may write more than it): the checks of a day are taken
+//! in the order they were added, and the one that takes the day's total past the limit, and every
+//! check after it, is flagged `over_limit` so the screen can show it in red.
 //!
 //! A cash expense is paid at once, or *later* on an agreed day (`cash_pay_date`). Until it is
 //! marked paid (`cash_paid_date`) it is money still owed and does not leave the cash drawer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime};
 use rust_decimal::Decimal;
@@ -84,6 +86,10 @@ pub struct ExpenseCheck {
     pub check_due_date: Option<NaiveDate>,
     /// The day the written check was issued to the company. `None`: not issued yet.
     pub handed_over_date: Option<NaiveDate>,
+    /// Takes its day's checks past the daily limit. Worked out when the checks are listed, so it
+    /// follows the limit setting and any check that moves to another day.
+    #[sqlx(skip)]
+    pub over_limit: bool,
 }
 
 #[derive(serde::Serialize, sqlx::FromRow)]
@@ -391,52 +397,78 @@ fn validate(expense: &NewExpense, today: NaiveDate) -> Result<CleanExpense, AppE
     })
 }
 
-/// Reads the daily limit and locks its row, so two check changes cannot both pass the limit at once.
-async fn read_limit_locked(conn: &mut sqlx::MySqlConnection) -> Result<Decimal, AppErrors> {
-    sqlx::query_scalar::<_, Decimal>("SELECT setting_value FROM AppSettings WHERE setting_key = 'daily_check_limit' FOR UPDATE;")
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
+/// The day a check counts towards the daily limit: the day it was written, or, until then, the
+/// day it is meant to be written.
+fn counted_day(check: &ExpenseCheck) -> NaiveDate {
+    match (check.status.as_str(), check.issued_date) {
+        (ISSUED, Some(written)) => written,
+        _ => check.planned_date,
+    }
 }
 
-/// Total value of checks counted on `day`: checks allocated on it and not written yet, plus checks written on it.
-/// `skip_check_id` leaves one check out (the one being issued); pass 0 to leave none out.
-async fn day_check_total(conn: &mut sqlx::MySqlConnection, day: NaiveDate, skip_check_id: i32) -> Result<Decimal, AppErrors> {
-    sqlx::query_scalar::<_, Decimal>("
-            SELECT COALESCE(SUM(amount), 0.00) FROM Expense_Checks
-            WHERE check_id <> ?
-              AND ((status = 'ALLOCATED' AND planned_date = ?) OR (status = 'ISSUED' AND issued_date = ?));
+/// Which checks go over the limit. `rows` are `(check_id, amount, counted day)`. Within a day the
+/// checks are taken oldest first (lowest id), so a check that brings the day's total above `limit`
+/// is over, and so is every check after it. A check that lands exactly on the limit is not over.
+fn over_limit_ids(mut rows: Vec<(i32, Decimal, NaiveDate)>, limit: Decimal) -> HashSet<i32> {
+    rows.sort_by_key(|&(id, _, day)| (day, id));
+    let mut over = HashSet::new();
+    let mut current_day = None;
+    let mut total = Decimal::ZERO;
+    for (id, amount, day) in rows {
+        if current_day != Some(day) {
+            current_day = Some(day);
+            total = Decimal::ZERO;
+        }
+        total += amount;
+        if total > limit {
+            over.insert(id);
+        }
+    }
+    over
+}
+
+/// Sets `over_limit` on `checks`. A day's other checks (of any expense) count too, so they are
+/// read for every day the given checks fall on.
+async fn mark_over_limit(pool: &MySqlPool, checks: &mut [ExpenseCheck]) -> Result<(), AppErrors> {
+    let read = |e: sqlx::Error| AppErrors::FailedToGetDataFromDatabase(e.to_string());
+    let (Some(first), Some(last)) = (
+        checks.iter().map(counted_day).min(),
+        checks.iter().map(counted_day).max(),
+    ) else {
+        return Ok(());
+    };
+
+    let limit = sqlx::query_scalar::<_, Decimal>("SELECT setting_value FROM AppSettings WHERE setting_key = 'daily_check_limit';")
+        .fetch_one(pool)
+        .await
+        .map_err(read)?;
+    let rows = sqlx::query_as::<_, (i32, Decimal, NaiveDate)>("
+            SELECT check_id, amount, d FROM (
+                SELECT check_id, amount,
+                       CASE WHEN status = 'ISSUED' THEN COALESCE(issued_date, planned_date) ELSE planned_date END AS d
+                FROM Expense_Checks
+            ) counted
+            WHERE d >= ? AND d <= ?;
         ")
-        .bind(skip_check_id)
-        .bind(day)
-        .bind(day)
-        .fetch_one(&mut *conn)
+        .bind(first)
+        .bind(last)
+        .fetch_all(pool)
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
-}
+        .map_err(read)?;
 
-fn limit_error(day: NaiveDate, already: Decimal, adding: Decimal, limit: Decimal) -> AppErrors {
-    AppErrors::InvalidInput(format!(
-        "Daily cheque limit exceeded for {}. Already counted that day: Rs. {:.2}; this adds Rs. {:.2}; limit: Rs. {:.2}.",
-        day.format("%d %b %Y"), already, adding, limit
-    ))
+    let over = over_limit_ids(rows, limit);
+    for check in checks.iter_mut() {
+        check.over_limit = over.contains(&check.check_id);
+    }
+    Ok(())
 }
 
 /// Validates and saves an expense and, for a check expense, its allocated checks.
-/// Everything is saved in one transaction, and the daily limit is checked for today first.
+/// Everything is saved in one transaction. The daily limit does not stop it: see the module docs.
 pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, expense: NewExpense) -> Result<(), AppErrors> {
     let today = now.date();
     let clean = validate(&expense, today)?;
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-
-    if expense.payment_method == "CHECK" {
-        let limit = read_limit_locked(&mut *tx).await?;
-        let adding: Decimal = expense.checks.iter().map(|check| check.amount).sum();
-        let already = day_check_total(&mut *tx, today, 0).await?;
-        if already + adding > limit {
-            return Err(limit_error(today, already, adding, limit));
-        }
-    }
 
     let saved = sqlx::query("
             INSERT INTO Expens (name, price, note, exp_date, exp_time, user_id, payment_method,
@@ -474,21 +506,21 @@ pub async fn insert_expense(pool: &MySqlPool, now: NaiveDateTime, user_id: i64, 
     Ok(())
 }
 
-/// Loads an allocated check's amount under a row lock. Errors when it is missing or already written.
-async fn lock_allocated_check(conn: &mut sqlx::MySqlConnection, check_id: i32) -> Result<Decimal, AppErrors> {
-    let found = sqlx::query_as::<_, (Decimal, String)>("SELECT amount, status FROM Expense_Checks WHERE check_id = ? FOR UPDATE;")
+/// Locks an allocated check's row. Errors when it is missing or already written.
+async fn lock_allocated_check(conn: &mut sqlx::MySqlConnection, check_id: i32) -> Result<(), AppErrors> {
+    let found = sqlx::query_scalar::<_, String>("SELECT status FROM Expense_Checks WHERE check_id = ? FOR UPDATE;")
         .bind(check_id)
         .fetch_optional(&mut *conn)
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
     match found {
         None => Err(AppErrors::InvalidInput("That cheque no longer exists".to_string())),
-        Some((_, status)) if status == ISSUED => Err(AppErrors::InvalidInput("That cheque is already marked as written".to_string())),
-        Some((amount, _)) => Ok(amount),
+        Some(status) if status == ISSUED => Err(AppErrors::InvalidInput("That cheque is already marked as written".to_string())),
+        Some(_) => Ok(()),
     }
 }
 
-/// Marks an allocated check as written. The day it is written on must not push that day over the limit.
+/// Marks an allocated check as written. The daily limit does not stop it.
 pub async fn issue_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, check_number: &str, issued_date: NaiveDate, check_due_date: Option<NaiveDate>) -> Result<(), AppErrors> {
     let invalid = |msg: &str| AppErrors::InvalidInput(msg.to_string());
     let number = check_number.trim();
@@ -506,12 +538,7 @@ pub async fn issue_check(pool: &MySqlPool, today: NaiveDate, check_id: i32, chec
     }
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    let limit = read_limit_locked(&mut *tx).await?;
-    let amount = lock_allocated_check(&mut *tx, check_id).await?;
-    let already = day_check_total(&mut *tx, issued_date, check_id).await?;
-    if already + amount > limit {
-        return Err(limit_error(issued_date, already, amount, limit));
-    }
+    lock_allocated_check(&mut *tx, check_id).await?;
 
     sqlx::query("
             UPDATE Expense_Checks
@@ -593,7 +620,7 @@ macro_rules! expense_select {
 
 /// Fills in `checks` for every expense recorded from `start` up to (not including) `end`.
 async fn attach_checks(pool: &MySqlPool, expenses: &mut [ExpenseRow], start: NaiveDate, end: NaiveDate) -> Result<(), AppErrors> {
-    let checks = sqlx::query_as::<_, ExpenseCheck>("
+    let mut checks = sqlx::query_as::<_, ExpenseCheck>("
             SELECT c.check_id, c.exp_id, c.amount, c.planned_date, c.status,
                    c.check_number, c.issued_date, c.check_due_date, c.handed_over_date
             FROM Expense_Checks c
@@ -606,6 +633,8 @@ async fn attach_checks(pool: &MySqlPool, expenses: &mut [ExpenseRow], start: Nai
         .fetch_all(pool)
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+
+    mark_over_limit(pool, &mut checks).await?;
 
     let mut by_expense: HashMap<i32, Vec<ExpenseCheck>> = HashMap::new();
     for check in checks {
@@ -756,13 +785,12 @@ async fn lock_expense(conn: &mut sqlx::MySqlConnection, exp_id: i32) -> Result<(
     Ok((price, method, allocated, count))
 }
 
-/// Allocates one more check to a check expense for today, within its remaining amount and the day's limit.
+/// Allocates one more check to a check expense for today, within its remaining amount. The daily limit does not stop it.
 pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: Decimal) -> Result<(), AppErrors> {
     let invalid = |msg: String| AppErrors::InvalidInput(msg);
     check_amount(amount, "A cheque amount")?;
 
     let mut tx = pool.begin().await.map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
-    let limit = read_limit_locked(&mut *tx).await?;
     let (price, method, allocated, count) = lock_expense(&mut *tx, exp_id).await?;
     if method != "CHECK" {
         return Err(invalid("Cash expenses cannot have cheques".to_string()));
@@ -772,10 +800,6 @@ pub async fn add_check(pool: &MySqlPool, today: NaiveDate, exp_id: i32, amount: 
     }
     if allocated + amount > price {
         return Err(invalid(format!("Only Rs. {:.2} is left to allocate on this expense", price - allocated)));
-    }
-    let already = day_check_total(&mut *tx, today, 0).await?;
-    if already + amount > limit {
-        return Err(limit_error(today, already, amount, limit));
     }
 
     sqlx::query("INSERT INTO Expense_Checks (exp_id, amount, planned_date) VALUES (?, ?, ?);")
@@ -966,9 +990,44 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_message_names_the_day_and_the_numbers() {
-        let AppErrors::InvalidInput(text) = limit_error(date(2026, 12, 18), money(130_000_00), money(40_000_00), money(160_000_00)) else { panic!("wrong error") };
-        assert_eq!(text, "Daily cheque limit exceeded for 18 Dec 2026. Already counted that day: Rs. 130000.00; this adds Rs. 40000.00; limit: Rs. 160000.00.");
+    fn checks_up_to_the_limit_are_normal_and_the_one_that_crosses_it_and_all_after_are_over() {
+        let day = date(2026, 12, 18);
+        let rows = vec![
+            (1, money(100_000_00), day),
+            (2, money(60_000_00), day),    // total 160,000: exactly the limit, still normal
+            (3, money(1_00), day),         // 160,000.01: over
+            (4, money(5_000_00), day),     // everything after is over
+        ];
+        let over = over_limit_ids(rows, money(160_000_00));
+        assert_eq!(over, HashSet::from([3, 4]));
+    }
+
+    #[test]
+    fn a_big_check_that_crosses_the_limit_is_over_even_when_it_is_the_first_of_the_day() {
+        let day = date(2026, 12, 18);
+        assert_eq!(over_limit_ids(vec![(1, money(200_000_00), day)], money(160_000_00)), HashSet::from([1]));
+    }
+
+    #[test]
+    fn each_day_has_its_own_total_and_checks_are_taken_oldest_first() {
+        let (monday, tuesday) = (date(2026, 12, 21), date(2026, 12, 22));
+        let rows = vec![
+            (9, money(100_000_00), tuesday),
+            (5, money(100_000_00), monday),
+            (7, money(100_000_00), monday),   // 2nd of Monday, in id order: over
+            (8, money(60_000_00), tuesday),   // Tuesday: 100,000 + 60,000: fine
+        ];
+        assert_eq!(over_limit_ids(rows, money(160_000_00)), HashSet::from([7]));
+    }
+
+    #[test]
+    fn a_written_check_counts_on_the_day_it_was_written() {
+        let check = |status: &str, planned: NaiveDate, written: Option<NaiveDate>| ExpenseCheck {
+            check_id: 1, exp_id: 1, amount: money(1_00), planned_date: planned, status: status.into(),
+            check_number: None, issued_date: written, check_due_date: None, handed_over_date: None, over_limit: false,
+        };
+        assert_eq!(counted_day(&check("ALLOCATED", date(2026, 12, 20), None)), date(2026, 12, 20));
+        assert_eq!(counted_day(&check(ISSUED, date(2026, 12, 20), Some(date(2026, 12, 18)))), date(2026, 12, 18));
     }
 
     #[test]
