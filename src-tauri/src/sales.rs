@@ -14,8 +14,8 @@ use sqlx::MySqlPool;
 
 use crate::error::AppErrors;
 
-/// Status value stored in `Orders.order_status` representing a completed sale.
-const COMPLETE: &str = "completed";
+/// Status of an order that was cancelled. Its goods and money are left out of every report.
+const CANCELLED: &str = "cancelled";
 
 /// Single time-series data point used for rendering sales charts on the frontend.
 #[derive(serde::Serialize)]
@@ -99,12 +99,10 @@ pub struct SalesSummary {
 /// Internal projection for aggregate order totals queried from the `Orders` table.
 #[derive(sqlx::FromRow)]
 struct Totals {
-    /// Total count of completed orders.
+    /// Number of orders that received money in the period.
     order_count: i64,
     /// Sum of net sales after discounts.
     total_sales: Decimal,
-    /// Sum of order discounts.
-    discount_total: Decimal,
     /// Net revenue from cash transactions.
     cash_total: Decimal,
     /// Net revenue from card transactions.
@@ -172,20 +170,35 @@ fn bounds(range: &str, date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErr
 pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<SalesSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
     
-    // NULL discounts (orders saved before the discount feature) count as 0.
+    // Money counts on the day it was received (Order_Payments.paid_date), so an order paid
+    // in parts adds to each day its parts came. Cancelled orders are left out.
     let totals = sqlx::query_as::<_, Totals>("
-            SELECT COUNT(*) AS order_count,
-                COALESCE(SUM(total_amount - COALESCE(discount, 0)), 0) AS total_sales,
-                COALESCE(SUM(COALESCE(discount, 0)), 0) AS discount_total,
-                COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount - COALESCE(discount, 0) END), 0) AS cash_total,
-                COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount - COALESCE(discount, 0) END), 0) AS card_total,
-                COALESCE(SUM(CASE WHEN payment_method = 'qr' THEN total_amount - COALESCE(discount, 0) END), 0) AS qr_total
-            FROM Orders
-            WHERE paid_date >= ? AND paid_date < ? AND order_status = ?;
+            SELECT COUNT(DISTINCT p.order_id) AS order_count,
+                COALESCE(SUM(p.amount), 0) AS total_sales,
+                COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount END), 0) AS cash_total,
+                COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount END), 0) AS card_total,
+                COALESCE(SUM(CASE WHEN p.payment_method = 'qr' THEN p.amount END), 0) AS qr_total
+            FROM Order_Payments p
+            JOIN Orders o ON o.order_id = p.order_id
+            WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?;
         ")
         .bind(start)
         .bind(end)
-        .bind(COMPLETE)
+        .bind(CANCELLED)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
+    
+    // A discount is given when the order is made, so it counts on the order date.
+    // NULL discounts (orders saved before the discount feature) count as 0.
+    let discount_total = sqlx::query_scalar::<_, Decimal>("
+            SELECT COALESCE(SUM(COALESCE(discount, 0)), 0)
+            FROM Orders
+            WHERE order_date >= ? AND order_date < ? AND order_status <> ?;
+        ")
+        .bind(start)
+        .bind(end)
+        .bind(CANCELLED)
         .fetch_one(pool)
         .await
         .map_err(db_err)?;
@@ -194,11 +207,11 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
             SELECT COALESCE(SUM(od.bought_quantity), 0)
             FROM Order_Details od
             JOIN Orders o ON o.order_id = od.order_id
-            WHERE o.paid_date >= ? AND o.paid_date < ? AND o.order_status = ?;
+            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ?;
         ")
         .bind(start)
         .bind(end)
-        .bind(COMPLETE)
+        .bind(CANCELLED)
         .fetch_one(pool)
         .await
         .map_err(db_err)?;
@@ -235,14 +248,14 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
             JOIN Batches b ON b.batch_id = od.batch_id
             JOIN Product p ON p.prod_id = b.prod_id
             LEFT JOIN Medicines m ON m.prod_id = p.prod_id
-            WHERE o.paid_date >= ? AND o.paid_date < ? AND o.order_status = ?
+            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ?
             GROUP BY p.prod_id, p.name, m.strength, m.form
             ORDER BY quantity DESC, revenue DESC
             LIMIT 10;
         ")
         .bind(start)
         .bind(end)
-        .bind(COMPLETE)
+        .bind(CANCELLED)
         .fetch_all(pool)
         .await
         .map_err(db_err)?;
@@ -256,7 +269,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         total_sales: totals.total_sales,
         items_sold,
         average_order,
-        discount_total: totals.discount_total,
+        discount_total,
         cash_total: totals.cash_total,
         card_total: totals.card_total,
         qr_total: totals.qr_total,
@@ -272,15 +285,15 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
 /// Hours with no completed orders default to [`Decimal::ZERO`].
 async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
-            SELECT CAST(HOUR(paid_time) AS SIGNED) AS bucket,
-                SUM(total_amount - COALESCE(discount, 0)) AS total
-            FROM Orders
-            WHERE paid_date >= ? AND paid_date < ? AND order_status = ?
+            SELECT CAST(HOUR(p.paid_time) AS SIGNED) AS bucket, SUM(p.amount) AS total
+            FROM Order_Payments p
+            JOIN Orders o ON o.order_id = p.order_id
+            WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY bucket;
         ")
         .bind(start)
         .bind(end)
-        .bind(COMPLETE)
+        .bind(CANCELLED)
         .fetch_all(pool)
         .await
         .map_err(db_err)?;
@@ -301,14 +314,15 @@ async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> R
 /// and day-of-month numbers (e.g., `"16"`) otherwise. Days without sales default to `0`.
 async fn daily_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate, weekly: bool) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (NaiveDate, Decimal)>("
-            SELECT paid_date, SUM(total_amount - COALESCE(discount, 0)) AS total
-            FROM Orders
-            WHERE paid_date >= ? AND paid_date < ? AND order_status = ?
-            GROUP BY paid_date;
+            SELECT p.paid_date, SUM(p.amount) AS total
+            FROM Order_Payments p
+            JOIN Orders o ON o.order_id = p.order_id
+            WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
+            GROUP BY p.paid_date;
         ")
         .bind(start)
         .bind(end)
-        .bind(COMPLETE)
+        .bind(CANCELLED)
         .fetch_all(pool)
         .await
         .map_err(db_err)?;
@@ -360,13 +374,13 @@ const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May",
 /// default to [`Decimal::ZERO`].
 async fn monthly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
-            SELECT CAST(MONTH(paid_date) AS SIGNED) AS bucket,
-                SUM(total_amount - COALESCE(discount, 0)) AS total
-            FROM Orders
-            WHERE paid_date >= ? AND paid_date < ? AND order_status = ?
+            SELECT CAST(MONTH(p.paid_date) AS SIGNED) AS bucket, SUM(p.amount) AS total
+            FROM Order_Payments p
+            JOIN Orders o ON o.order_id = p.order_id
+            WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY bucket;
         ")
-        .bind(start).bind(end).bind(COMPLETE)
+        .bind(start).bind(end).bind(CANCELLED)
         .fetch_all(pool).await.map_err(db_err)?;
     
     let by_month: HashMap<i64, Decimal> = rows.into_iter().collect();
@@ -441,14 +455,15 @@ fn day_map(rows: Vec<(NaiveDate, Decimal)>) -> HashMap<NaiveDate, Decimal> {
 pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<ProfitSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
     
-    // all completed sales, whatever the payment method (cash + card + QR)
+    // all money received, whatever the payment method (cash + card + QR)
     let sales = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
-            SELECT paid_date, SUM(total_amount - COALESCE(discount, 0))
-            FROM Orders
-            WHERE paid_date >= ? AND paid_date < ? AND order_status = ?
-            GROUP BY paid_date;
+            SELECT p.paid_date, SUM(p.amount)
+            FROM Order_Payments p
+            JOIN Orders o ON o.order_id = p.order_id
+            WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
+            GROUP BY p.paid_date;
         ")
-        .bind(start).bind(end).bind(COMPLETE)
+        .bind(start).bind(end).bind(CANCELLED)
         .fetch_all(pool).await.map_err(db_err)?);
     
     // cash expenses count on the day the cash left the drawer: the day they were recorded,

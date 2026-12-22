@@ -1,9 +1,9 @@
-/** Unpaid orders: choose how the customer paid, then mark the order as paid. */
+/** Orders that still owe money: type the amount received and how it was paid. */
 
 import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
-import { formatMoney, mustGet } from "../utilities";
+import { formatMoney, inputFilter, mustGet } from "../utilities";
 
 interface PendingOrder {
     order_id: number;
@@ -11,15 +11,25 @@ interface PendingOrder {
     customer_name: string | null;
     customer_mobile: string | null;
     payable: string;
+    paid: string;
 }
 
 const rows = mustGet<HTMLTableSectionElement>("#rows");
 
 function row(order: PendingOrder): HTMLTableRowElement {
     const tr = document.createElement("tr");
+    const owed = new Decimal(order.payable).minus(order.paid);
     const texts = [`#${order.order_id}`, order.order_date, order.customer_name ?? "-",
-        order.customer_mobile ?? "-", formatMoney(new Decimal(order.payable))];
+        order.customer_mobile ?? "-", formatMoney(new Decimal(order.payable)),
+        formatMoney(new Decimal(order.paid)), formatMoney(owed)];
     for (const text of texts) tr.insertCell().textContent = text;
+
+    // Starts with the full amount owed; type less for a part payment.
+    const amount = document.createElement("input");
+    amount.type = "text";
+    amount.value = owed.toFixed(2);
+    amount.addEventListener("input", () => inputFilter(amount));
+    tr.insertCell().append(amount);
 
     const method = document.createElement("select");
     method.add(new Option("Cash", "cash"));
@@ -27,18 +37,18 @@ function row(order: PendingOrder): HTMLTableRowElement {
     method.add(new Option("QR Payment", "qr"));
     tr.insertCell().append(method);
 
-    // Two clicks, so an order is not marked paid by accident.
+    // Two clicks, so a payment is not saved by accident.
     const button = document.createElement("button");
     button.className = "btn btn_primary";
-    button.textContent = "Mark paid";
+    button.textContent = "Receive";
     button.addEventListener("click", async () => {
-        if (button.textContent === "Mark paid") {
+        if (button.textContent === "Receive") {
             button.textContent = "Confirm";
             return;
         }
         button.disabled = true;
         try {
-            await invoke("complete_pending_order", { orderId: order.order_id, paymentMethod: method.value });
+            await invoke("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value });
         } catch (err) {
             alert(err);
         }

@@ -118,7 +118,8 @@ function renderCheckout(): CheckoutResult {
     const mobileBad = !isMobileValid(customerMobile.value);
     customerMobile.classList.toggle("invalid", mobileBad);
     nextCustomerButton.disabled = saving || !result.canComplete || mobileBad;
-    payLaterButton.disabled = saving || mobileBad || customerName.value.trim() === '';
+    const paidInFull = result.paid !== null && result.paid.gte(result.payable);
+    payLaterButton.disabled = saving || mobileBad || customerName.value.trim() === '' || paidInFull || !result.payable.gt(0);
     
     return result;
 }
@@ -160,9 +161,10 @@ async function completeSale(payLater: boolean): Promise<void> {
         const order: Order = {
             total_amount: cart.totalValue().toFixed(2),
             discount: result.discount.toFixed(2),
-            payment_method: payLater ? "pending" : paymentMethod.value,
+            payment_method: paymentMethod.value,
             status: payLater ? "pending" : STATUS_COMPLETE,
-            amount_paid: (result.paid ?? result.payable).toFixed(2),
+            // Pay later: the cash typed now is a part payment (0 when nothing was paid).
+            amount_paid: (payLater ? (result.paid ?? new Decimal(0)) : (result.paid ?? result.payable)).toFixed(2),
             customer_name: optionalText(customerName.value),
             customer_mobile: optionalText(customerMobile.value),
             items: [...cart.items],

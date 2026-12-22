@@ -106,19 +106,6 @@ pub struct OrderInfo {
     pub cashier: String
 }
 
-/// An order whose goods were handed over but not paid for yet.
-#[derive(sqlx::FromRow, serde::Serialize)]
-pub struct PendingOrder {
-    pub order_id: i64,
-    pub order_date: NaiveDate,
-    pub customer_name: Option<String>,
-    pub customer_mobile: Option<String>,
-    /// Total after the discount.
-    #[serde(with = "rust_decimal::serde::str")]
-    pub payable: Decimal
-}
-
-
 const MAX_CUSTOMER_NAME: usize = 100;
 
 /// Trims the optional customer fields and checks them. Blank text becomes `None`.
@@ -243,7 +230,7 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         return Err(AppErrors::InvalidInput("Unknown order status.".to_string()));
     }
     if pending && customer_name.is_none() {
-        return Err(AppErrors::InvalidInput("Enter the customer name for a pay-later order.".to_string()));
+        return Err(AppErrors::InvalidInput("Enter the customer name for an order that is not paid in full.".to_string()));
     }
     
     let mut tx = pool.begin().await.map_err(update_err)?;
@@ -284,11 +271,21 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     }
     
     let payable = total - order.discount;
-    let amount_paid = if !pending && order.payment_method == "cash" { order.amount_paid } else { payable };
-    if amount_paid < payable {
+    // Money taken now: the whole bill, or only a part of it when the order stays pending.
+    let paid_now = if pending {
+        if order.payment_method == "cash" { order.amount_paid } else { Decimal::ZERO }
+    } else if order.payment_method == "cash" {
+        order.amount_paid
+    } else {
+        payable
+    };
+    if pending && (paid_now < Decimal::ZERO || paid_now >= payable) {
+        return Err(AppErrors::InvalidInput("Part payment must be less than the bill. Use Next customer to take the full amount.".to_string()));
+    }
+    if !pending && paid_now < payable {
         return Err(AppErrors::InvalidInput("The amount paid is less than the bill.".to_string()));
     }
-    if amount_paid > Decimal::new(9_999_999_999, 2) {
+    if paid_now > Decimal::new(9_999_999_999, 2) {
         return Err(AppErrors::InvalidInput("The amount paid is too large.".to_string()));
     }
     
@@ -297,8 +294,8 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     // 2. Order header.
     let res1 = sqlx::query("
             INSERT INTO Orders (order_date, order_time, total_amount, payment_method, order_status, discount,
-                                customer_name, customer_mobile, user_id, paid_date, paid_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                customer_name, customer_mobile, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(now.date_naive())
         .bind(now.time())
@@ -309,13 +306,16 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         .bind(&customer_name)
         .bind(&customer_mobile)
         .bind(user.user_id)
-        .bind((!pending).then(|| now.date_naive()))
-        .bind((!pending).then(|| now.time()))
         .execute(&mut *tx)
         .await
         .map_err(update_err)?;
-    
     let order_id = res1.last_insert_id();
+    
+    // The money taken now (cash change is not part of it). A pending order may have none.
+    let first_payment = if pending { paid_now } else { payable };
+    if first_payment > Decimal::ZERO {
+        insert_payment(&mut tx, order_id, first_payment, &order.payment_method, now.date_naive(), now.time(), user.user_id).await?;
+    }
     
     // 3 + 4. Stock and line items.
     for (item, price) in priced {
@@ -365,48 +365,113 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     })
 }
 
-/// Lists unpaid orders, oldest first.
+/// Adds one row to `Order_Payments`.
+async fn insert_payment(tx: &mut sqlx::Transaction<'_, sqlx::MySql>, order_id: u64, amount: Decimal, method: &str,
+                        date: NaiveDate, time: chrono::NaiveTime, user_id: i64) -> Result<(), AppErrors> {
+    sqlx::query("
+            INSERT INTO Order_Payments (order_id, amount, payment_method, paid_date, paid_time, user_id)
+            VALUES (?, ?, ?, ?, ?, ?);
+        ")
+        .bind(order_id)
+        .bind(amount)
+        .bind(method)
+        .bind(date)
+        .bind(time)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(update_err)?;
+    Ok(())
+}
+
+/// An order that is not paid in full yet.
+#[derive(sqlx::FromRow, serde::Serialize)]
+pub struct PendingOrder {
+    pub order_id: i64,
+    pub order_date: NaiveDate,
+    pub customer_name: Option<String>,
+    pub customer_mobile: Option<String>,
+    /// Total after the discount.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub payable: Decimal,
+    /// Money received so far.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub paid: Decimal
+}
+
+/// Lists orders that still owe money, oldest first.
 #[tauri::command]
 pub async fn list_pending_orders(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<PendingOrder>, AppErrors> {
     require_login(&session)?;
     
     sqlx::query_as::<_, PendingOrder>("
-            SELECT order_id, order_date, customer_name, customer_mobile,
-                total_amount - discount AS payable
-            FROM Orders
-            WHERE order_status = 'pending'
-            ORDER BY order_id;
+            SELECT o.order_id, o.order_date, o.customer_name, o.customer_mobile,
+                o.total_amount - o.discount AS payable,
+                COALESCE((SELECT SUM(p.amount) FROM Order_Payments p WHERE p.order_id = o.order_id), 0) AS paid
+            FROM Orders o
+            WHERE o.order_status = 'pending'
+            ORDER BY o.order_id;
         ")
         .fetch_all(pool.inner())
         .await
         .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
 }
 
-/// Marks a pending order as paid now, so it counts in today's sales.
+/// Takes a payment on a pending order. The money counts in today's sales. When the order
+/// is paid in full it becomes `completed`.
 #[tauri::command]
-pub async fn complete_pending_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, order_id: i64, payment_method: String) -> Result<(), AppErrors> {
-    require_login(&session)?;
+pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Session>, order_id: u64,
+                               amount: String, payment_method: String) -> Result<(), AppErrors> {
+    let user = current_user(&session)?;
     
     if !["cash", "card", "qr"].contains(&payment_method.as_str()) {
         return Err(AppErrors::InvalidInput("Choose a payment method.".to_string()));
     }
+    let amount: Decimal = amount.trim().parse()
+        .map_err(|_| AppErrors::InvalidInput("Enter the amount received.".to_string()))?;
+    let amount = amount.round_dp(2);
+    if amount <= Decimal::ZERO {
+        return Err(AppErrors::InvalidInput("Enter the amount received.".to_string()));
+    }
     let now = chrono::Local::now();
     
-    // The status check stops the same order being paid twice.
-    let result = sqlx::query("
-            UPDATE Orders SET order_status = 'completed', payment_method = ?, paid_date = ?, paid_time = ?
-            WHERE order_id = ? AND order_status = 'pending';
+    let mut tx = pool.begin().await.map_err(update_err)?;
+    
+    // FOR UPDATE locks the order, so two payments cannot be added at the same moment.
+    let row: Option<(Decimal, String)> = sqlx::query_as("
+            SELECT total_amount - discount, order_status FROM Orders WHERE order_id = ? FOR UPDATE;
         ")
-        .bind(&payment_method)
-        .bind(now.date_naive())
-        .bind(now.time())
         .bind(order_id)
-        .execute(pool.inner())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(update_err)?;
+    let Some((payable, status)) = row else {
+        return Err(AppErrors::InvalidInput("Order not found.".to_string()));
+    };
+    if status != "pending" {
+        return Err(AppErrors::InvalidInput("This order is no longer pending.".to_string()));
+    }
+    
+    let paid: Decimal = sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM Order_Payments WHERE order_id = ?;")
+        .bind(order_id)
+        .fetch_one(&mut *tx)
         .await
         .map_err(update_err)?;
     
-    if result.rows_affected() == 0 {
-        return Err(AppErrors::InvalidInput("This order is no longer pending.".to_string()));
+    let owed = payable - paid;
+    if amount > owed {
+        return Err(AppErrors::InvalidInput(format!("The customer only owes {owed}.")));
     }
-    Ok(())
+    
+    insert_payment(&mut tx, order_id, amount, &payment_method, now.date_naive(), now.time(), user.user_id).await?;
+    
+    if amount == owed {
+        sqlx::query("UPDATE Orders SET order_status = 'completed' WHERE order_id = ?;")
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(update_err)?;
+    }
+    
+    tx.commit().await.map_err(update_err)
 }
