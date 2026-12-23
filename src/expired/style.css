@@ -1,0 +1,20 @@
+/* "Remove" button at the end of a row (admins only) */
+.remove_btn { padding: 5px 14px; font-size: 12px; margin-right: 0; }
+
+/* confirmation popup */
+.remove_dialog { margin: auto; padding: 0; width: min(440px, 94vw); background: none; border: none; color: var(--text); }
+.remove_dialog::backdrop { background: rgba(0,0,0,0.6); }
+.remove_card {
+    display: flex; flex-direction: column; gap: 14px;
+    padding: 24px;
+    background: linear-gradient(180deg, rgba(24,27,38,0.95), rgba(17,19,26,0.95));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+}
+.remove_card h2 { margin: 0; font-size: 18px; }
+.remove_card p { margin: 0; }
+.remove_note { color: var(--muted); font-size: 13px; }
+.remove_error { color: var(--critical-edge); font-weight: 600; }
+.remove_actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.remove_actions .btn_danger { margin-right: 0; }

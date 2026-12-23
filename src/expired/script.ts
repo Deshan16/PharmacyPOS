@@ -5,7 +5,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { requireUser } from "../auth";
+import { isAdmin, requireUser } from "../auth";
 import { formatQuantity, mustGet } from "../utilities";
 import Decimal from "decimal.js";
 
@@ -32,12 +32,21 @@ interface ExpiredItem {
 }
 
 
-await requireUser();
+const user = await requireUser();
+/** Only admins can remove a batch; everyone else just sees the list. */
+const canRemove = isAdmin(user);
 
 const expiredTable = mustGet<HTMLTableSectionElement>("#expired_table tbody");
 const emptyLabel = mustGet<HTMLParagraphElement>("#empty");
 const input  = mustGet<HTMLInputElement>("#search_text");
 const clearTextButton = mustGet<HTMLButtonElement>(".clear");
+const removeDialog = mustGet<HTMLDialogElement>("#remove_dialog");
+const removeText = mustGet<HTMLParagraphElement>("#remove_text");
+const removeError = mustGet<HTMLParagraphElement>("#remove_error");
+const removeConfirm = mustGet<HTMLButtonElement>("#remove_confirm");
+
+/** The batch the confirmation popup is open for. */
+let batchToRemove: ExpiredItem | null = null;
 
 initExpiry()
 
@@ -46,7 +55,8 @@ initExpiry()
  * and attaching event listeners for refreshing and live search filtering.
  */
 function initExpiry(): void {
-    
+    mustGet<HTMLTableCellElement>("#action_head").hidden = !canRemove;
+    initRemoveDialog();
     loadData('');
     
     mustGet<HTMLButtonElement>("#refresh").addEventListener("click", async () => loadData(''));
@@ -93,6 +103,51 @@ async function loadData(text: string) {
         tableRow.insertCell().innerText = row.batch_number;
         tableRow.insertCell().innerText = row.expiry_date;
         tableRow.insertCell().innerText = formatQuantity(new Decimal(row.current_stock));
+        
+        if (canRemove) {
+            const removeButton = document.createElement("button");
+            removeButton.type = "button";
+            removeButton.className = "btn btn_danger remove_btn";
+            removeButton.textContent = "Remove";
+            removeButton.addEventListener("click", () => openRemoveDialog(row));
+            tableRow.insertCell().appendChild(removeButton);
+        }
+    });
+}
+
+/**
+ * Opens the confirmation popup for removing an expired batch.
+ *
+ * @param row - The expired batch whose "Remove" button was clicked.
+ */
+function openRemoveDialog(row: ExpiredItem): void {
+    batchToRemove = row;
+    const product = row.brand_name ? `${row.name} (${row.brand_name})` : row.name;
+    removeText.textContent = `${product}, batch ${row.batch_number}, expired ${row.expiry_date}, ` +
+        `${formatQuantity(new Decimal(row.current_stock))} left in stock.`;
+    removeError.hidden = true;
+    removeConfirm.disabled = false;
+    removeDialog.showModal();
+}
+
+/** Wires the popup's buttons: cancel, click outside, and confirm (remove, then reload the list). */
+function initRemoveDialog(): void {
+    mustGet<HTMLButtonElement>("#remove_cancel").addEventListener("click", () => removeDialog.close());
+    removeDialog.addEventListener("click", (event) => {
+        if (event.target === removeDialog) removeDialog.close();
+    });
+    removeConfirm.addEventListener("click", async () => {
+        if (!batchToRemove) return;
+        removeConfirm.disabled = true;
+        try {
+            await removeExpiredBatch(batchToRemove.batch_id);
+            removeDialog.close();
+            loadData(input.value);
+        } catch (err) {
+            removeError.textContent = String(err);
+            removeError.hidden = false;
+            removeConfirm.disabled = false;
+        }
     });
 }
 
@@ -105,4 +160,15 @@ async function loadData(text: string) {
  */
 export function generateExpiredList(text: string): Promise<ExpiredItem[]> {
 	return invoke<ExpiredItem[]>("generate_expired_list", { text: text });
+}
+
+/**
+ * Invokes the backend `remove_expired_batch` command (admin only). A batch with no sales is deleted;
+ * one that was sold from is kept for the sales records but hidden from every list.
+ *
+ * @param batchId - Database identifier of the expired batch.
+ * @throws Rejects if the user is not an admin, the batch is not expired or is already gone, or the database fails.
+ */
+export function removeExpiredBatch(batchId: number): Promise<void> {
+	return invoke("remove_expired_batch", { batchId: batchId });
 }

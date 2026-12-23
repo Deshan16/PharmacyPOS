@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script type="module" src="script.ts"></script>
@@ -30,11 +31,25 @@
                     <th>Batch Number</th>
                     <th>Expired Date</th>
                     <th>Current Stock</th>
+                    <th id="action_head" hidden></th>
                 </tr>
             </thead>
             <tbody></tbody>
         </table>
-        <p class="empty" id="empty" hidden>Nothing to reorder right now.</p>
+        <p class="empty" id="empty" hidden>No expired batches.</p>
     </div>
+
+    <dialog id="remove_dialog" class="remove_dialog">
+        <div class="remove_card">
+            <h2>Remove this expired batch?</h2>
+            <p id="remove_text"></p>
+            <p class="remove_note">Do this once the batch has been disposed of or returned to the supplier. It cannot be undone.</p>
+            <p class="remove_error" id="remove_error" hidden></p>
+            <div class="remove_actions">
+                <button type="button" class="btn" id="remove_cancel">Cancel</button>
+                <button type="button" class="btn btn_danger" id="remove_confirm">Remove batch</button>
+            </div>
+        </div>
+    </dialog>
 </body>
 </html>

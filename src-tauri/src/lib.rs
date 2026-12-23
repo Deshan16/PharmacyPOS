@@ -76,6 +76,7 @@ pub fn run() {
             new_stock::get_product_id_for_stock,
             reorder::generate_reorder_list,
             expired::generate_expired_list,
+            expired::remove_expired_batch,
             sales::get_sales_summary,
             sales::get_profit_summary,
             expenses::add_expense,
