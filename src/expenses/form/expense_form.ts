@@ -169,17 +169,21 @@ export function initExpenseForm(onSaved: () => Promise<void>): void {
 
         saving = true;
         submitButton.disabled = true;
+        let added = false;
         try {
             await addExpense(expense);
-            resetForm();
-            showMessage(`${expense.name} was added`, false);
-            billTypeInput.focus();
-            await onSaved();
+            added = true;
         } catch (err) {
+            // Not saved: the popup stays open with the problem and everything the person typed.
             showMessage(String(err), true);
         } finally {
             saving = false;
             submitButton.disabled = false;
+        }
+
+        if (added) {
+            expenseDialog.close();   // its "close" handler empties the form for next time
+            await onSaved();         // shows today's list, with the new expense in it
         }
     });
 }
