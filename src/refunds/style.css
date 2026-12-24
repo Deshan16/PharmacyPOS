@@ -15,7 +15,6 @@
 .refund_row[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .refund_row small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refund_row > :nth-child(even) { text-align: right; }
-.refund_row .closing { color: var(--expiring-edge); }
 
 .refund_view { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .refund_scroll { flex: 1; overflow: auto; padding: 24px; }

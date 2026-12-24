@@ -1,4 +1,4 @@
-/** Refund a whole order, paid or pending, within 24 hours of the sale. Stock goes back to its batches. */
+/** Refund a whole order, paid or pending, on the day of the sale. Stock goes back to its batches. */
 
 import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
@@ -20,7 +20,6 @@ interface RefundableOrder {
     customer_mobile: string | null;
     payable: string;
     paid: string;
-    minutes_left: number;
     items: RefundItem[];
 }
 
@@ -45,13 +44,6 @@ function el(tag: string, text = "", className = ""): HTMLElement {
     node.textContent = text;
     node.className = className;
     return node;
-}
-
-/** `5h 20m left`, or `40m left` in the last hour. */
-function timeLeft(minutes: number): string {
-    if (minutes <= 0) return "Time is up";
-    const hours = Math.floor(minutes / 60);
-    return hours > 0 ? `${hours}h ${minutes % 60}m left` : `${minutes}m left`;
 }
 
 function statusLabel(order: RefundableOrder): string {
@@ -80,7 +72,7 @@ function renderList(): void {
             el("strong", `#${o.order_id}`),
             el("strong", formatMoney(new Decimal(o.payable))),
             el("small", `${o.customer_name ?? "Walk-In Customer"} · ${statusLabel(o)}`),
-            el("small", `${o.order_time.slice(0, 5)} · ${timeLeft(o.minutes_left)}`, o.minutes_left < 60 ? "closing" : ""),
+            el("small", o.order_time.slice(0, 5)),
         );
         row.addEventListener("click", () => {
             selectedId = o.order_id;
@@ -93,7 +85,7 @@ function renderList(): void {
         list.append(row);
     }
     if (!shown.length) {
-        list.append(el("p", orders.length ? "No order matches your search." : "No orders in the last 24 hours.", "empty"));
+        list.append(el("p", orders.length ? "No order matches your search." : "No orders today.", "empty"));
     }
 }
 
@@ -101,7 +93,7 @@ function renderCard(): void {
     const order = orders.find((o) => o.order_id === selectedId);
     card.hidden = !order;
     noSelection.hidden = !!order;
-    refundButton.disabled = !order || order.minutes_left <= 0;
+    refundButton.disabled = !order;
     if (!order) return;
 
     const payable = new Decimal(order.payable);
@@ -110,7 +102,7 @@ function renderCard(): void {
     mustGet<HTMLElement>("#card_title").textContent = `Order #${order.order_id}`;
     mustGet<HTMLElement>("#card_sub").textContent =
         `${order.order_date} ${order.order_time.slice(0, 5)} · ${order.customer_name ?? "Walk-In Customer"}` +
-        `${order.customer_mobile ? ` · ${order.customer_mobile}` : ""} · ${timeLeft(order.minutes_left)}`;
+        `${order.customer_mobile ? ` · ${order.customer_mobile}` : ""}`;
 
     const chip = mustGet<HTMLElement>("#card_status");
     chip.textContent = statusLabel(order);
@@ -177,5 +169,5 @@ await requireUser();
 search.addEventListener("input", renderList);
 mustGet<HTMLButtonElement>("#refresh").addEventListener("click", load);
 window.addEventListener("focus", load);
-setInterval(() => void load(), 60_000); // orders drop off the list when their 24 hours are over
+setInterval(() => void load(), 60_000); // the list starts over when the day changes
 await load();

@@ -1,4 +1,4 @@
-//! Refunds: give back a whole order, completed or pending, within 24 hours of the sale.
+//! Refunds: give back a whole order, completed or pending, on the same day it was made.
 //!
 //! A refund puts the stock back, returns the money the order had received so far (a pending order
 //! may have received none) and marks the order `refunded`. The returned money is saved in
@@ -8,7 +8,7 @@
 //! # Authentication
 //! Every command here needs a signed-in user. The refund is saved with that user's id.
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveTime};
 use rust_decimal::Decimal;
 use sqlx::MySqlPool;
 use tauri::State;
@@ -18,8 +18,6 @@ use crate::{
     session::{Session, current_user, require_login}
 };
 
-/// An order can be refunded for this many hours after it was made.
-const REFUND_WINDOW_HOURS: i64 = 24;
 const MAX_REASON: usize = 255;
 
 fn read_err(e: sqlx::Error) -> AppErrors {
@@ -43,7 +41,7 @@ pub struct RefundItem {
     pub unit_price: Decimal
 }
 
-/// An order that is still inside its 24 hour refund window.
+/// An order made today, so it can still be refunded.
 #[derive(sqlx::FromRow, serde::Serialize)]
 pub struct RefundableOrder {
     pub order_id: i64,
@@ -59,22 +57,17 @@ pub struct RefundableOrder {
     /// Money received so far. This is what a refund gives back.
     #[serde(with = "rust_decimal::serde::str")]
     pub paid: Decimal,
-    /// Minutes left before the refund window closes.
-    #[sqlx(skip)]
-    pub minutes_left: i64,
     #[sqlx(skip)]
     pub items: Vec<RefundItem>
 }
 
-/// Lists completed and pending orders made in the last 24 hours, newest first.
+/// Lists today's completed and pending orders, newest first.
 #[tauri::command]
 pub async fn list_refundable_orders(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<RefundableOrder>, AppErrors> {
     require_login(&session)?;
     
     // The same clock that `add_order` stamps orders with.
-    let now = chrono::Local::now().naive_local();
-    let window = Duration::hours(REFUND_WINDOW_HOURS);
-    let cutoff = now - window;
+    let today = chrono::Local::now().date_naive();
     
     let mut orders = sqlx::query_as::<_, RefundableOrder>("
             SELECT o.order_id, o.order_date, o.order_time, o.order_status,
@@ -83,10 +76,10 @@ pub async fn list_refundable_orders(pool: State<'_, MySqlPool>, session: State<'
                 COALESCE((SELECT SUM(p.amount) FROM Order_Payments p WHERE p.order_id = o.order_id), 0) AS paid
             FROM Orders o
             WHERE o.order_status IN ('completed', 'pending')
-                AND TIMESTAMP(o.order_date, o.order_time) >= ?
+                AND o.order_date = ?
             ORDER BY o.order_id DESC;
         ")
-        .bind(cutoff)
+        .bind(today)
         .fetch_all(pool.inner())
         .await
         .map_err(read_err)?;
@@ -102,10 +95,10 @@ pub async fn list_refundable_orders(pool: State<'_, MySqlPool>, session: State<'
             JOIN Product p ON p.prod_id = b.prod_id
             LEFT JOIN Medicines m ON m.prod_id = p.prod_id
             WHERE o.order_status IN ('completed', 'pending')
-                AND TIMESTAMP(o.order_date, o.order_time) >= ?
+                AND o.order_date = ?
             ORDER BY d.order_detail_id;
         ")
-        .bind(cutoff)
+        .bind(today)
         .fetch_all(pool.inner())
         .await
         .map_err(read_err)?;
@@ -115,8 +108,6 @@ pub async fn list_refundable_orders(pool: State<'_, MySqlPool>, session: State<'
         by_order.entry(item.order_id).or_default().push(item);
     }
     for order in &mut orders {
-        let placed = NaiveDateTime::new(order.order_date, order.order_time);
-        order.minutes_left = (window - (now - placed)).num_minutes().max(0);
         order.items = by_order.remove(&order.order_id).unwrap_or_default();
     }
     
@@ -135,8 +126,8 @@ pub struct RefundResult {
 /// Refunds a whole order.
 ///
 /// Runs in one transaction, so a refund is either done completely or not at all:
-/// 1. Locks the order and checks that it is `completed` or `pending` and was made less than
-///    24 hours ago.
+/// 1. Locks the order and checks that it is `completed` or `pending` and was made today.
+///    The shop's rule: an order is returned on the day it was bought, at any time before the day ends.
 /// 2. Saves the money received so far into `Order_Refunds`, one row for each payment method.
 /// 3. Adds each line's quantity back to its batch. A batch that sold out because of this order
 ///    becomes active again, unless it is expired or was removed.
@@ -146,7 +137,7 @@ pub struct RefundResult {
 ///
 /// * Returns an authentication error from [`current_user`] if no user is logged in.
 /// * Returns [`AppErrors::InvalidInput`] (message shown to the cashier) when the order is not found,
-///   is already refunded or cancelled, or is older than 24 hours, or when the reason is too long.
+///   is already refunded or cancelled, or was made on an earlier day, or when the reason is too long.
 /// * Returns [`AppErrors::FailedToUpdateDatabase`] if any database operation fails.
 #[tauri::command]
 pub async fn refund_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, order_id: u64,
@@ -164,14 +155,14 @@ pub async fn refund_order(pool: State<'_, MySqlPool>, session: State<'_, Session
     let mut tx = pool.begin().await.map_err(update_err)?;
     
     // FOR UPDATE locks the order, so it cannot be refunded or paid at the same moment.
-    let row: Option<(String, NaiveDate, NaiveTime)> = sqlx::query_as("
-            SELECT order_status, order_date, order_time FROM Orders WHERE order_id = ? FOR UPDATE;
+    let row: Option<(String, NaiveDate)> = sqlx::query_as("
+            SELECT order_status, order_date FROM Orders WHERE order_id = ? FOR UPDATE;
         ")
         .bind(order_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(update_err)?;
-    let Some((status, order_date, order_time)) = row else {
+    let Some((status, order_date)) = row else {
         return Err(AppErrors::InvalidInput("Order not found.".to_string()));
     };
     
@@ -181,11 +172,8 @@ pub async fn refund_order(pool: State<'_, MySqlPool>, session: State<'_, Session
         _ => return Err(AppErrors::InvalidInput("This order cannot be refunded.".to_string()))
     }
     
-    let placed = NaiveDateTime::new(order_date, order_time);
-    if now.naive_local() - placed > Duration::hours(REFUND_WINDOW_HOURS) {
-        return Err(AppErrors::InvalidInput(format!(
-            "Orders can only be refunded within {REFUND_WINDOW_HOURS} hours of the sale."
-        )));
+    if order_date != now.date_naive() {
+        return Err(AppErrors::InvalidInput("Orders can only be refunded on the day of the sale.".to_string()));
     }
     
     // 2. Give back what was received, in the way it was received.
