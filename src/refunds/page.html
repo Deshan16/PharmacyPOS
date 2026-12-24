@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Refunds</title>
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="script.ts"></script>
+</head>
+
+<body>
+    <div class="top_bar">
+        <div class="title"><span>Refunds</span></div>
+        <button id="refresh" aria-label="Refresh">↻</button>
+    </div>
+
+    <main class="refunds">
+        <section class="refund_side">
+            <div class="search">
+                <input type="text" id="search_text" placeholder="Invoice no., customer or mobile" autocomplete="off">
+            </div>
+            <p class="refund_note">Orders can be refunded for 24 hours after the sale, whether they are paid or pending.</p>
+            <div class="refund_list" id="refund_list"></div>
+        </section>
+
+        <section class="refund_view">
+            <div class="refund_scroll">
+                <p class="empty" id="no_selection">Select an order to refund it.</p>
+                <article class="refund_card" id="refund_card" aria-label="Order to refund" hidden>
+                    <header class="refund_head">
+                        <div>
+                            <h2 id="card_title"></h2>
+                            <small id="card_sub"></small>
+                        </div>
+                        <span class="chip" id="card_status"></span>
+                    </header>
+
+                    <table class="refund_items">
+                        <thead>
+                            <tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr>
+                        </thead>
+                        <tbody id="card_items"></tbody>
+                    </table>
+
+                    <dl class="refund_totals">
+                        <div><dt>Bill total</dt><dd id="card_payable"></dd></div>
+                        <div><dt>Received so far</dt><dd id="card_paid"></dd></div>
+                        <div class="refund_total"><dt>Give back to customer</dt><dd id="card_refund"></dd></div>
+                    </dl>
+                    <p class="refund_hint" id="card_hint"></p>
+
+                    <label class="field">Reason (optional)
+                        <input type="text" id="reason" maxlength="255" autocomplete="off" placeholder="e.g. wrong medicine, customer changed mind">
+                    </label>
+                </article>
+            </div>
+            <div class="refund_actions">
+                <span id="refund_status" role="status"></span>
+                <button class="btn btn_danger" id="refund_btn" disabled>Refund order</button>
+            </div>
+        </section>
+    </main>
+</body>
+
+</html>

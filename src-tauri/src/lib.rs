@@ -10,6 +10,7 @@ mod session;
 mod utility;
 mod expenses;
 mod receipts;
+mod refunds;
 mod reminders;
 
 use sqlx::mysql::MySqlPoolOptions;
@@ -66,6 +67,8 @@ pub fn run() {
             billing::add_order,
             billing::list_pending_orders,
             billing::add_order_payment,
+            refunds::list_refundable_orders,
+            refunds::refund_order,
             inventory::inventory_get_product,
             inventory::inventory_get_batches,
             inventory::update_reorder_level,

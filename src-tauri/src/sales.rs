@@ -170,15 +170,16 @@ fn bounds(range: &str, date: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppErr
 pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<SalesSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
     
-    // Money counts on the day it was received (Order_Payments.paid_date), so an order paid
-    // in parts adds to each day its parts came. Cancelled orders are left out.
+    // Money counts on the day it moved (Order_Money: payments are positive, refunds negative), so an
+    // order paid in parts adds to each day its parts came and a refund lowers the day it was given.
+    // Cancelled orders are left out.
     let totals = sqlx::query_as::<_, Totals>("
-            SELECT COUNT(DISTINCT p.order_id) AS order_count,
+            SELECT COUNT(DISTINCT CASE WHEN p.amount > 0 AND o.order_status <> 'refunded' THEN p.order_id END) AS order_count,
                 COALESCE(SUM(p.amount), 0) AS total_sales,
                 COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount END), 0) AS cash_total,
                 COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount END), 0) AS card_total,
                 COALESCE(SUM(CASE WHEN p.payment_method = 'qr' THEN p.amount END), 0) AS qr_total
-            FROM Order_Payments p
+            FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?;
         ")
@@ -194,7 +195,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
     let discount_total = sqlx::query_scalar::<_, Decimal>("
             SELECT COALESCE(SUM(COALESCE(discount, 0)), 0)
             FROM Orders
-            WHERE order_date >= ? AND order_date < ? AND order_status <> ?;
+            WHERE order_date >= ? AND order_date < ? AND order_status <> ? AND order_status <> 'refunded';
         ")
         .bind(start)
         .bind(end)
@@ -207,7 +208,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
             SELECT COALESCE(SUM(od.bought_quantity), 0)
             FROM Order_Details od
             JOIN Orders o ON o.order_id = od.order_id
-            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ?;
+            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ? AND o.order_status <> 'refunded';
         ")
         .bind(start)
         .bind(end)
@@ -248,7 +249,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
             JOIN Batches b ON b.batch_id = od.batch_id
             JOIN Product p ON p.prod_id = b.prod_id
             LEFT JOIN Medicines m ON m.prod_id = p.prod_id
-            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ?
+            WHERE o.order_date >= ? AND o.order_date < ? AND o.order_status <> ? AND o.order_status <> 'refunded'
             GROUP BY p.prod_id, p.name, m.strength, m.form
             ORDER BY quantity DESC, revenue DESC
             LIMIT 10;
@@ -286,7 +287,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
 async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
             SELECT CAST(HOUR(p.paid_time) AS SIGNED) AS bucket, SUM(p.amount) AS total
-            FROM Order_Payments p
+            FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY bucket;
@@ -315,7 +316,7 @@ async fn hourly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> R
 async fn daily_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate, weekly: bool) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (NaiveDate, Decimal)>("
             SELECT p.paid_date, SUM(p.amount) AS total
-            FROM Order_Payments p
+            FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY p.paid_date;
@@ -375,7 +376,7 @@ const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May",
 async fn monthly_buckets(pool: &MySqlPool, start: NaiveDate, end: NaiveDate) -> Result<Vec<SalesBucket>, AppErrors> {
     let rows = sqlx::query_as::<_, (i64, Decimal)>("
             SELECT CAST(MONTH(p.paid_date) AS SIGNED) AS bucket, SUM(p.amount) AS total
-            FROM Order_Payments p
+            FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY bucket;
@@ -458,7 +459,7 @@ pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Res
     // all money received, whatever the payment method (cash + card + QR)
     let sales = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
             SELECT p.paid_date, SUM(p.amount)
-            FROM Order_Payments p
+            FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?
             GROUP BY p.paid_date;
