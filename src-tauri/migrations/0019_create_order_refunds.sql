@@ -1,7 +1,7 @@
 -- A refund gives back the money an order had received (completed or pending), restores its stock and
 -- marks the order 'refunded'. One row per payment method used, so cash, card and QR totals stay right.
 -- The money counts on the day it was handed back, not on the day of the sale.
-CREATE TABLE Order_Refunds (
+CREATE TABLE IF NOT EXISTS Order_Refunds (
     refund_id      BIGINT AUTO_INCREMENT PRIMARY KEY,
     order_id       BIGINT         NOT NULL,
     amount         DECIMAL(10, 2) NOT NULL CHECK (amount > 0),
