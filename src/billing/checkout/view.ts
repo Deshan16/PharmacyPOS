@@ -96,10 +96,11 @@ function optionalText(text: string): string | null {
 function renderCheckout(): CheckoutResult {
     const isCard = paymentMethod.value === "card";
     const qr = paymentMethod.value === "qr";
+    const online = paymentMethod.value === "online";
     
     amountInput.disabled = isCard || qr;
     discountToggle.disabled = isCard || qr;
-    if (isCard || qr) {
+    if (isCard || qr || online) {
         amountInput.value = '';
         discountToggle.checked = false;
         discountInput.value = '';
