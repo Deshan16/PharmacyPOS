@@ -38,6 +38,8 @@ const emptyMessage = mustGet<HTMLParagraphElement>("#empty");
 
 const qrTotal = mustGet<HTMLSpanElement>("#qr_total");
 const qrBar = mustGet<HTMLDivElement>("#qr_bar");
+const onlineTotal = mustGet<HTMLSpanElement>("#online_total");
+const onlineBar = mustGet<HTMLDivElement>("#online_bar");
 const drawerCash = mustGet<HTMLSpanElement>("#drawer_cash");
 const expensesTotal = mustGet<HTMLSpanElement>("#expenses_total");
 const cashInHand = mustGet<HTMLSpanElement>("#cash_in_hand");
@@ -128,7 +130,7 @@ function render(summary: SalesSummary): void {
     
     chartTitle.textContent = range === "daily" ? "Sales by hour" : range === "yearly" ? "Sales by month" : "Sales by day";
     renderChart(summary.buckets);
-    renderSplit(new Decimal(summary.cash_total), new Decimal(summary.card_total), new Decimal(summary.qr_total));
+    renderSplit(new Decimal(summary.cash_total), new Decimal(summary.card_total), new Decimal(summary.qr_total), new Decimal(summary.online_total));
     renderDrawer(summary);
     renderTopProducts(summary);
 }
@@ -187,21 +189,24 @@ function renderChart(buckets: SalesBucket[]): void {
 }
 
 /**
- * Updates the cash / card / QR revenue totals and animates their proportional bar widths.
+ * Updates the cash / card / QR / online revenue totals and animates their proportional bar widths.
  *
  * @param cash - Net revenue collected via cash payments.
  * @param card - Net revenue collected via card payments.
  * @param qr - Net revenue collected via QR payments.
+ * @param online - Net revenue collected via online payments.
  */
-function renderSplit(cash: Decimal, card: Decimal, qr: Decimal): void {
-    const total = cash.plus(card).plus(qr);
+function renderSplit(cash: Decimal, card: Decimal, qr: Decimal, online: Decimal): void {
+    const total = cash.plus(card).plus(qr).plus(online);
     const percent = (part: Decimal) => (total.isZero() ? "0" : part.div(total).times(100).toFixed(1));
     cashTotal.textContent = formatMoney(cash);
     cardTotal.textContent = formatMoney(card);
     qrTotal.textContent = formatMoney(qr);
+    onlineTotal.textContent = formatMoney(online);
     cashBar.style.setProperty("--w", `${percent(cash)}%`);
     cardBar.style.setProperty("--w", `${percent(card)}%`);
     qrBar.style.setProperty("--w", `${percent(qr)}%`);
+    onlineBar.style.setProperty("--w", `${percent(online)}%`);
 }
 
 /**
@@ -251,7 +256,7 @@ function renderTopProducts(summary: SalesSummary): void {
 /**
  * Renders the profit view: headline cards, the calculation breakdown and the net profit chart.
  *
- * Net profit = total sales (cash + card + QR) - cash expenses - cheques due.
+ * Net profit = total sales (cash + card + QR + online) - cash expenses - cheques due.
  *
  * @param summary - Profit summary for the active reporting period.
  */

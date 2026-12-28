@@ -65,6 +65,8 @@ export interface SalesSummary {
     top_products: TopProduct[],
     /** Net sales revenue collected via QR payments, serialized as a decimal string. */
     qr_total: string,
+    /** Net sales revenue collected via online payments, serialized as a decimal string. */
+    online_total: string,
     /** Total expenses recorded in the period, serialized as a decimal string. */
     expenses_total: string,
     /** Cash sales minus expenses (may be negative), serialized as a decimal string. */
@@ -92,7 +94,7 @@ export interface ProfitBucket {
     label: string,
     /** Tooltip label (e.g., `"Mon, 16 Nov 2026"`). */
     full_label: string,
-    /** Net sales (cash + card + QR) in this bucket, serialized as a decimal string. */
+    /** Net sales (cash + card + QR + online) in this bucket, serialized as a decimal string. */
     sales: string,
     /** Expenses paid in cash in this bucket, serialized as a decimal string. */
     cash_expenses: string,

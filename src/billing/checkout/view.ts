@@ -94,13 +94,12 @@ function optionalText(text: string): string | null {
 }
 
 function renderCheckout(): CheckoutResult {
-    const isCard = paymentMethod.value === "card";
-    const qr = paymentMethod.value === "qr";
-    const online = paymentMethod.value === "online";
+    // Only cash is counted by hand: card, QR and online take the exact bill, with no discount.
+    const isCash = paymentMethod.value === "cash";
     
-    amountInput.disabled = isCard || qr;
-    discountToggle.disabled = isCard || qr;
-    if (isCard || qr || online) {
+    amountInput.disabled = !isCash;
+    discountToggle.disabled = !isCash;
+    if (!isCash) {
         amountInput.value = '';
         discountToggle.checked = false;
         discountInput.value = '';

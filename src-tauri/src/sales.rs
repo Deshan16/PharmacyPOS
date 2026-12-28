@@ -83,6 +83,9 @@ pub struct SalesSummary {
      /// Net sales revenue collected via QR payments.
     #[serde(with = "rust_decimal::serde::str")]
     pub qr_total: Decimal,
+    /// Net sales revenue collected via online payments.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub online_total: Decimal,
     /// Cash paid out for expenses in the period. Checks and cash still owed are not included.
     #[serde(with = "rust_decimal::serde::str")]
     pub expenses_total: Decimal,
@@ -109,6 +112,8 @@ struct Totals {
     card_total: Decimal,
     /// Net revenue from QR transactions.
     qr_total: Decimal,
+    /// Net revenue from online transactions.
+    online_total: Decimal,
 }
 
 /// Converts a [`sqlx::Error`] into [`AppErrors::FailedToGetDataFromDatabase`].
@@ -178,7 +183,8 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
                 COALESCE(SUM(p.amount), 0) AS total_sales,
                 COALESCE(SUM(CASE WHEN p.payment_method = 'cash' THEN p.amount END), 0) AS cash_total,
                 COALESCE(SUM(CASE WHEN p.payment_method = 'card' THEN p.amount END), 0) AS card_total,
-                COALESCE(SUM(CASE WHEN p.payment_method = 'qr' THEN p.amount END), 0) AS qr_total
+                COALESCE(SUM(CASE WHEN p.payment_method = 'qr' THEN p.amount END), 0) AS qr_total,
+                COALESCE(SUM(CASE WHEN p.payment_method = 'online' THEN p.amount END), 0) AS online_total
             FROM Order_Money p
             JOIN Orders o ON o.order_id = p.order_id
             WHERE p.paid_date >= ? AND p.paid_date < ? AND o.order_status <> ?;
@@ -274,6 +280,7 @@ pub async fn fetch_summary(pool: &MySqlPool, range: &str, date: NaiveDate) -> Re
         cash_total: totals.cash_total,
         card_total: totals.card_total,
         qr_total: totals.qr_total,
+        online_total: totals.online_total,
         expenses_total,
         cash_in_hand: totals.cash_total - expenses_total,
         buckets,
@@ -406,7 +413,7 @@ pub struct ProfitBucket {
     pub label: String,
     /// Tooltip label (e.g., `"Mon, 16 Nov 2026"`, `"January 2026"`).
     pub full_label: String,
-    /// Net sales (cash + card + QR) in this bucket.
+    /// Net sales (cash + card + QR + online) in this bucket.
     #[serde(with = "rust_decimal::serde::str")]
     pub sales: Decimal,
     /// Expenses paid in cash in this bucket.
@@ -422,7 +429,7 @@ pub struct ProfitBucket {
 
 /// Profit report for one period.
 ///
-/// Net profit = total sales (cash + card + QR) - expenses paid in cash - checks falling due,
+/// Net profit = total sales (cash + card + QR + online) - expenses paid in cash - checks falling due,
 /// all counted on the same day.
 #[derive(serde::Serialize)]
 pub struct ProfitSummary {
@@ -456,7 +463,7 @@ fn day_map(rows: Vec<(NaiveDate, Decimal)>) -> HashMap<NaiveDate, Decimal> {
 pub async fn fetch_profit(pool: &MySqlPool, range: &str, date: NaiveDate) -> Result<ProfitSummary, AppErrors> {
     let (start, end) = bounds(range, date)?;
     
-    // all money received, whatever the payment method (cash + card + QR)
+    // all money received, whatever the payment method (cash + card + QR + online)
     let sales = day_map(sqlx::query_as::<_, (NaiveDate, Decimal)>("
             SELECT p.paid_date, SUM(p.amount)
             FROM Order_Money p

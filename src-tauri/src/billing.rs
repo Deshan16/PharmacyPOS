@@ -123,6 +123,18 @@ pub struct PendingOrder {
 
 const MAX_CUSTOMER_NAME: usize = 100;
 
+/// Every way money can be received. The sales report has one total for each.
+const PAYMENT_METHODS: [&str; 4] = ["cash", "card", "qr", "online"];
+
+/// Refuses a payment method the reports would not know about.
+fn check_payment_method(method: &str) -> Result<(), AppErrors> {
+    if PAYMENT_METHODS.contains(&method) {
+        Ok(())
+    } else {
+        Err(AppErrors::InvalidInput("Choose a payment method.".to_string()))
+    }
+}
+
 /// An order that is paid in full: its payments add up to `total_amount - discount`.
 const COMPLETED: &str = "completed";
 /// An order that still owes money.
@@ -293,6 +305,7 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     if order.items.is_empty() {
         return Err(AppErrors::InvalidInput("The bill is empty.".to_string()));
     }
+    check_payment_method(&order.payment_method)?;
     let (customer_name, customer_mobile) = clean_customer(order.customer_name.clone(), order.customer_mobile.clone())?;
     
     let pending = order.status == PENDING;
@@ -488,9 +501,7 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
                                amount: String, payment_method: String) -> Result<(), AppErrors> {
     let user = current_user(&session)?;
     
-    if !["cash", "card", "qr"].contains(&payment_method.as_str()) {
-        return Err(AppErrors::InvalidInput("Choose a payment method.".to_string()));
-    }
+    check_payment_method(&payment_method)?;
     let amount: Decimal = amount.trim().parse()
         .map_err(|_| AppErrors::InvalidInput("Enter the amount received.".to_string()))?;
     let amount = amount.round_dp(2);
@@ -558,6 +569,15 @@ mod tests {
     fn a_bill_of_nothing_is_completed_with_no_payments() {
         // 100% discount: there is nothing to pay.
         assert_eq!(status_for(Decimal::ZERO, Decimal::ZERO).unwrap(), COMPLETED);
+    }
+
+    #[test]
+    fn only_known_payment_methods_are_accepted() {
+        for method in ["cash", "card", "qr", "online"] {
+            assert!(check_payment_method(method).is_ok());
+        }
+        assert!(check_payment_method("pending").is_err());
+        assert!(check_payment_method("").is_err());
     }
 
     #[test]

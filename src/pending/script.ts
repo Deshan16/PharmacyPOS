@@ -35,6 +35,7 @@ function row(order: PendingOrder): HTMLTableRowElement {
     method.add(new Option("Cash", "cash"));
     method.add(new Option("Card", "card"));
     method.add(new Option("QR Payment", "qr"));
+    method.add(new Option("Online Payment", "online"));
     tr.insertCell().append(method);
 
     // Two clicks, so a payment is not saved by accident.
