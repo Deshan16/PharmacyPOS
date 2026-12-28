@@ -32,6 +32,40 @@
     <main class="expenses_page">
         <p class="limit_msg error" id="page_msg" hidden></p>
 
+        <div class="search_bar" role="search">
+            <label class="field search_text">
+                <span>Company or invoice no.</span>
+                <input type="search" id="search_text" maxlength="150" placeholder="Search all expenses" autocomplete="off">
+            </label>
+            <label class="field">
+                <span>Recorded on</span>
+                <input type="date" id="search_date">
+            </label>
+            <button type="button" class="btn" id="search_clear">Clear</button>
+        </div>
+
+        <section class="day_panel" id="search_panel" hidden>
+            <div class="day_head">
+                <h2 class="panel_title">Search results</h2>
+                <span class="count_badge" id="search_count"></span>
+            </div>
+            <div class="table_box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Bill type</th>
+                            <th>Invoice no.</th>
+                            <th class="num">Amount</th>
+                            <th>Due / pay date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="search_body"></tbody>
+                </table>
+                <p class="empty" id="search_empty" hidden>No matching expenses.</p>
+            </div>
+        </section>
+
         <section class="day_panel" id="day_panel" role="tabpanel" aria-labelledby="tab_day">
             <div class="day_head">
                 <h2 class="panel_title">Expenses for the day</h2>

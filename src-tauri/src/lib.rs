@@ -85,6 +85,7 @@ pub fn run() {
             expenses::add_expense,
             expenses::list_expenses,
             expenses::list_expenses_month,
+            expenses::search_expenses,
             expenses::list_checks_due,
             expenses::delete_expense,
             expenses::issue_expense_check,

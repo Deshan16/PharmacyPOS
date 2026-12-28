@@ -187,6 +187,13 @@ pub async fn list_checks_due(pool: State<'_, MySqlPool>, session: State<'_, Sess
     checks_due_in_month(pool.inner(), date).await
 }
 
+/// Expenses from any day whose company or invoice number contains `text`, and/or recorded on `date`.
+#[tauri::command]
+pub async fn search_expenses(pool: State<'_, MySqlPool>, session: State<'_, Session>, text: String, date: Option<NaiveDate>) -> Result<Vec<ExpenseRow>, AppErrors> {
+    require_admin(&session)?;
+    find_expenses(pool.inner(), text.trim(), date).await
+}
+
 #[tauri::command]
 pub async fn delete_expense(pool: State<'_, MySqlPool>, session: State<'_, Session>, exp_id: i32) -> Result<(), AppErrors> {
     require_admin(&session)?;
@@ -658,6 +665,32 @@ pub async fn expenses_on(pool: &MySqlPool, date: NaiveDate) -> Result<ExpensesDa
 
     let total = expenses.iter().fold(Decimal::ZERO, |sum, e| sum + e.price);
     Ok(ExpensesDay { date: date.to_string(), total, expenses })
+}
+
+/// Oldest first: `attach_checks` below takes its date range from the first and last rows.
+/// With neither a text nor a date there is nothing to search for, so the list is empty.
+pub async fn find_expenses(pool: &MySqlPool, text: &str, date: Option<NaiveDate>) -> Result<Vec<ExpenseRow>, AppErrors> {
+    if text.is_empty() && date.is_none() {
+        return Ok(Vec::new());
+    }
+    // LOCATE rather than LIKE, so a typed % or _ is matched as itself.
+    let mut expenses = sqlx::query_as::<_, ExpenseRow>(concat!(expense_select!(), "
+            WHERE (? = '' OR LOCATE(?, e.company) > 0 OR LOCATE(?, e.invoice_number) > 0)
+              AND (? IS NULL OR e.exp_date = ?)
+            ORDER BY e.exp_date ASC, e.exp_time ASC, e.exp_id ASC;"))
+        .bind(text)
+        .bind(text)
+        .bind(text)
+        .bind(date)
+        .bind(date)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+
+    if let (Some(first), Some(last)) = (expenses.first().map(|e| e.exp_date), expenses.last().map(|e| e.exp_date)) {
+        attach_checks(pool, &mut expenses, first, last + Duration::days(1)).await?;
+    }
+    Ok(expenses)
 }
 
 /// First day of the month containing `date`, and the first day of the next month.

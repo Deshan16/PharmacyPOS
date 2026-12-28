@@ -10,6 +10,7 @@ import { formatDay } from "./format";
 import { forgetExpanded } from "./list/expense_table";
 import { initRowMenu } from "./list/row_menu";
 import { initPeriodBar, reload, showToday } from "./period";
+import { initSearch } from "./search";
 
 const user = await requireUser();
 if (!isAdmin(user)) {
@@ -25,6 +26,7 @@ initRowMenu(reload, forgetExpanded);
 initDailyLimit();
 initPeriodBar();
 initDueDialog();
+initSearch();
 updateCreditHint();
 await loadSettings();
 void reload();

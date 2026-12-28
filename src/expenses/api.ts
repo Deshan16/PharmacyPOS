@@ -15,6 +15,10 @@ export function listExpensesMonth(date: string): Promise<ExpensesMonth> {
     return invoke<ExpensesMonth>("list_expenses_month", { date: date });
 }
 
+export function searchExpenses(text: string, date: string | null): Promise<ExpenseRow[]> {
+    return invoke<ExpenseRow[]>("search_expenses", { text: text, date: date });
+}
+
 export function listChecksDue(date: string): Promise<DueCheck[]> {
     return invoke<DueCheck[]>("list_checks_due", { date: date });
 }

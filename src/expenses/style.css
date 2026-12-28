@@ -245,3 +245,9 @@ td { vertical-align: top; }
 .cal_amount { margin-top: auto; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cal_count { color: var(--muted); font-size: 11px; }
 .due_dialog { width: min(900px, 94vw); }
+
+/* ---------- search ---------- */
+.search_bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.search_text { flex: 1; min-width: 220px; }
+/* while searching, only the results are shown */
+.expenses_page.searching > section:not(#search_panel) { display: none; }
