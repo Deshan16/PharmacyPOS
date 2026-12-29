@@ -24,3 +24,5 @@ dist-ssr
 *.sw?
 .env
 diagrams/script.sql
+backup.sql
+backup2.sql
