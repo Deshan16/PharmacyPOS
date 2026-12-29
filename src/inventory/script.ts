@@ -89,6 +89,11 @@ const batchMenu = mustGet<HTMLDivElement>("#batch_menu");
 let activeInventoryRow: HTMLTableRowElement | null;
 let activeBatch: { id: number, row: HTMLTableRowElement } | null = null;
 
+const DEBOUNCE_MS = 300;
+let searchTimer: number | undefined;
+/** Only the answer to the newest request is shown. */
+let requestCounter = 0;
+
 initInventory(); // init
 
 /**
@@ -100,13 +105,13 @@ function initInventory(): void {
     
     textInput.addEventListener("input",() => {
         clearButton.hidden = textInput.value === ''; 
-        loadData(textInput.value)
+        scheduleSearch();
     });
     
     clearButton.addEventListener("click", () => {
         textInput.value = '';
         clearButton.hidden = textInput.value === ''; 
-        loadData('');
+        scheduleSearch();
         textInput.focus();
     });
     
@@ -162,7 +167,7 @@ function initInventory(): void {
                 try {
                     await disableBatch(activeBatch.id);
                     activeBatch.row.remove();
-                    loadData('');
+                    void loadData(textInput.value);    // keep the current search
                 } catch (err) {
                     alert(err);
                 }
@@ -181,13 +186,31 @@ function initInventory(): void {
 }
 
 /**
+ * Reloads the table once typing pauses. An empty search box reloads at once.
+ */
+function scheduleSearch(): void {
+    window.clearTimeout(searchTimer);
+    requestCounter++;               // an answer still on its way is for old input
+    const delay = textInput.value.trim() === '' ? 0 : DEBOUNCE_MS;
+    searchTimer = window.setTimeout(() => void loadData(textInput.value), delay);
+}
+
+/**
  * Fetches matching products from the backend, populates the main inventory table,
  * attaches double-click batch drill-down handlers, and updates total valuation and count displays.
  *
  * @param text - Substring search query (pass `""` to load all active products).
  */
 async function loadData(text:string): Promise<void> {
-    const prodRows = await inventoryGetProducts(text);
+    const thisRequest = ++requestCounter;
+    let prodRows: InventoryProductRow[];
+    try {
+        prodRows = await inventoryGetProducts(text);
+    } catch (err) {
+        if (thisRequest === requestCounter) alert(err);
+        return;
+    }
+    if (thisRequest !== requestCounter) return;       // a newer search was started
     
     productTableBody.innerHTML = '';
     let total = Decimal('0');

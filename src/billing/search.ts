@@ -23,6 +23,9 @@ const searchPopup = createPopup(searchWindow, { dismissible: true, onClose: rese
 let productRequest = 0;
 let batchRequest = 0;
 
+const DEBOUNCE_MS = 300;
+let searchTimer: number | undefined;
+
 
 export function initSearch(options: SearchOptions): void {
     mustGet<HTMLTableRowElement>(".add_row").addEventListener("click", () => {
@@ -33,7 +36,7 @@ export function initSearch(options: SearchOptions): void {
     searchText.addEventListener("input", () => {
         productTableBox.hidden = searchText.value === '';
         clearButton.hidden = searchText.value === '';
-        void loadSearchData(searchText.value, options);
+        scheduleSearch(options);
     });
     
     clearButton.addEventListener("click", () => {
@@ -42,16 +45,24 @@ export function initSearch(options: SearchOptions): void {
     });
 }
 
-async function loadSearchData(text: string, options: SearchOptions): Promise<void> {
-    const requestId = ++productRequest;
+/** Waits for typing to pause before asking the backend. */
+function scheduleSearch(options: SearchOptions): void {
+    window.clearTimeout(searchTimer);
+    productRequest++;                             // an answer still on its way is for old input
     batchRequest++;                               // batches shown belong to the old list
     batchTableBox.hidden = true;
     batchTableBody.innerHTML = '';
     
+    const text = searchText.value;
     if (text.trim() === '') {                     // nothing typed: nothing to look up
         productTableBody.innerHTML = '';
         return;
     }
+    searchTimer = window.setTimeout(() => void loadSearchData(text, options), DEBOUNCE_MS);
+}
+
+async function loadSearchData(text: string, options: SearchOptions): Promise<void> {
+    const requestId = ++productRequest;
     
     try {
         const searchProdRows = await getProducts(text);
@@ -123,9 +134,11 @@ function batchRowBuilder(batchTableRow: HTMLTableRowElement, batchRow: BillingBa
 }
 
 function resetSearch() {
+    window.clearTimeout(searchTimer);             // drop a search that has not been sent yet
     productRequest++;                             // drop answers that are still on their way
     batchRequest++;
     searchText.value = '';
+    productTableBody.innerHTML = '';              // never show old results on the next search
     productTableBox.hidden = true;
     clearButton.hidden = true;
     batchTableBox.hidden = true;
