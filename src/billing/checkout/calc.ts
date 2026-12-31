@@ -44,7 +44,7 @@ export function calculateDiscount(subtotal: Decimal, type: DiscountType, text: s
 export function calculateCheckout(input: CheckoutInput): CheckoutResult {
     const { subtotal, method } = input;
     
-    const discount = method === "cash" && input.discountOn ? 
+    const discount = canDiscount(method, subtotal) && input.discountOn ? 
             calculateDiscount(subtotal, input.discountType, input.discountText) : new Decimal(0);
     const payable = subtotal.minus(discount);
     
@@ -63,4 +63,9 @@ export function calculateCheckout(input: CheckoutInput): CheckoutResult {
     }
     
     return { discount, payable, paid, change, paidStatus: "ok", canComplete: subtotal.gt(0) };
+}
+
+export function canDiscount(method: PaymentMethod, subtotal: Decimal): boolean {
+    if (method === "cash" || method === "online") return true;
+    return method === "qr" && subtotal.lt(5000);
 }

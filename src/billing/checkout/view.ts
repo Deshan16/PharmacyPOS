@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { formatMoney, inputFilter, mustGet } from "../../utilities";
 import { cart, Order, OrderInfo } from "../cart";
 import { createPopup } from "../popups";
-import { calculateCheckout, CheckoutInput, CheckoutResult, DiscountType, PaymentMethod } from "./calc";
+import { calculateCheckout, canDiscount, CheckoutInput, CheckoutResult, DiscountType, PaymentMethod } from "./calc";
 import { invoke } from "@tauri-apps/api/core";
 import { makeReceipts, saveReceipt } from "../receipt";
 
@@ -62,7 +62,10 @@ export function initCheckout(): void {
     
     discountToggle.addEventListener("change", renderCheckout);
     discountType.addEventListener("change", renderCheckout);
-    paymentMethod.addEventListener("change", renderCheckout);
+    paymentMethod.addEventListener("change", () => {
+        amountInput.value = '';
+        renderCheckout()
+    });
     
     nextCustomerButton.addEventListener("click", () => completeSale(false));
     payLaterButton.addEventListener("click", () => completeSale(true));
@@ -94,13 +97,15 @@ function optionalText(text: string): string | null {
 }
 
 function renderCheckout(): CheckoutResult {
-    // Only cash is counted by hand: card, QR and online take the exact bill, with no discount.
-    const isCash = paymentMethod.value === "cash";
+    const method = paymentMethod.value as PaymentMethod;
     
+    const isCash = method === "cash";
     amountInput.disabled = !isCash;
-    discountToggle.disabled = !isCash;
-    if (!isCash) {
-        amountInput.value = '';
+    
+    const allowed = canDiscount(method, cart.totalValue());
+    
+    discountToggle.disabled = !allowed;
+    if (!allowed) {
         discountToggle.checked = false;
         discountInput.value = '';
     }

@@ -349,6 +349,10 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     // Same rounding as the frontend (decimal.js rounds halves up).
     let total = subtotal.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
     
+    if order.discount > Decimal::ZERO && !discount_allowed(&order.payment_method, total) {
+        return Err(AppErrors::InvalidInput("This payment method cannot have a discount on this bill.".to_string()));
+    }
+    
     if order.discount.is_sign_negative() || order.discount > total {
         return Err(AppErrors::InvalidInput("The discount cannot be more than the bill total.".to_string()));
     }
@@ -513,18 +517,24 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     let mut tx = pool.begin().await.map_err(update_err)?;
     
     // FOR UPDATE locks the order, so two payments cannot be added at the same moment.
-    let row: Option<(Decimal, String)> = sqlx::query_as("
-            SELECT total_amount - discount, order_status FROM Orders WHERE order_id = ? FOR UPDATE;
+    let row: Option<(Decimal, String, Decimal, Decimal)> = sqlx::query_as("
+            SELECT total_amount - discount, order_status, discount, total_amount
+            FROM Orders WHERE order_id = ? FOR UPDATE;
         ")
         .bind(order_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(update_err)?;
-    let Some((payable, status)) = row else {
+    let Some((payable, status, discount, total)) = row else {
         return Err(AppErrors::InvalidInput("Order not found.".to_string()));
     };
+    
     if status != PENDING {
         return Err(AppErrors::InvalidInput("This order is no longer pending.".to_string()));
+    }
+    
+    if discount > Decimal::ZERO && !discount_allowed(&payment_method, total) {
+        return Err(AppErrors::InvalidInput("This bill has a discount, so it can't be paid this way.".to_string()));
     }
     
     let paid: Decimal = sqlx::query_scalar("SELECT COALESCE(SUM(amount), 0) FROM Order_Payments WHERE order_id = ?;")
@@ -542,6 +552,14 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     settle_order(&mut tx, order_id).await?;
     
     tx.commit().await.map_err(update_err)
+}
+
+fn discount_allowed(method: &str, total: Decimal) -> bool {
+    match method {
+        "cash" | "online" => true,
+        "qr" => total < Decimal::new(5000, 0),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
