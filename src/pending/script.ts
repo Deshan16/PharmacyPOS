@@ -17,48 +17,77 @@ interface PendingOrder {
     discount_methods: string[];
 }
 
-const rows = mustGet<HTMLTableSectionElement>("#rows");
+const rows = mustGet<HTMLDivElement>("#rows");
+const empty = mustGet<HTMLParagraphElement>("#empty");
+const count = mustGet<HTMLSpanElement>("#count");
+const pageMessage = mustGet<HTMLParagraphElement>("#page_msg");
 
-function row(order: PendingOrder): HTMLTableRowElement {
-    const tr = document.createElement("tr");
+/** What is on screen, so a reload with nothing new does not wipe what the cashier typed. */
+let shown = "";
+
+function box(className: string, ...children: (Node | string)[]): HTMLDivElement {
+    const div = document.createElement("div");
+    div.className = className;
+    div.append(...children);
+    return div;
+}
+
+function textInput(label: string): HTMLInputElement {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", label);
+    return input;
+}
+
+function select(label: string, options: [string, string][]): HTMLSelectElement {
+    const element = document.createElement("select");
+    element.setAttribute("aria-label", label);
+    for (const [value, text] of options) element.add(new Option(text, value));
+    return element;
+}
+
+function row(order: PendingOrder): HTMLDivElement {
     const owed = new Decimal(order.payable).minus(order.paid);
-    const texts = [`#${order.order_id}`, order.order_date, order.customer_name ?? "-",
-        order.customer_mobile ?? "-", formatMoney(new Decimal(order.payable)),
-        formatMoney(new Decimal(order.paid)), formatMoney(owed)];
-    for (const text of texts) tr.insertCell().textContent = text;
+
+    const who = box("who",
+        box("who_name", order.customer_name ?? "Unnamed customer"),
+        box("sub", [`#${order.order_id}`, order.order_date, order.customer_mobile].filter(Boolean).join(", ")));
+    const balance = box("money",
+        box("owed", formatMoney(owed)),
+        box("sub", `${formatMoney(new Decimal(order.paid))} of ${formatMoney(new Decimal(order.payable))} paid`));
 
     // Starts with the full amount owed; type less for a part payment.
-    const amount = document.createElement("input");
-    amount.type = "text";
+    const amount = textInput("Amount received");
     amount.value = owed.toFixed(2);
-    amount.addEventListener("input", () => inputFilter(amount));
-    tr.insertCell().append(amount);
 
-    const method = document.createElement("select");
-    method.add(new Option("Cash", "cash"));
-    method.add(new Option("Card", "card"));
-    method.add(new Option("QR Payment", "qr"));
-    method.add(new Option("Online Payment", "online"));
-    tr.insertCell().append(method);
-
-    const discountType = document.createElement("select");
-    discountType.add(new Option("Rs.", "amount"));
-    discountType.add(new Option("%", "percent"));
-    const discount = document.createElement("input");
-    discount.type = "text";
+    const method = select("Paid by",
+        [["cash", "Cash"], ["card", "Card"], ["qr", "QR payment"], ["online", "Online payment"]]);
+    const discountType = select("Discount type", [["amount", "Rs."], ["percent", "%"]]);
+    const discount = textInput("Discount");
     discount.placeholder = "0.00";
-    tr.insertCell().append(discountType, discount);
+    const discountBox = box("discount", discountType, discount);
 
     // In rupees. A percentage is of the whole bill (as at checkout), not of what is still owed.
     // Only a bill with no discount yet can get one, so `payable` is the whole bill here.
     const discountValue = (): Decimal =>
         calculateDiscount(new Decimal(order.payable), discountType.value as DiscountType, discount.value);
 
+    // Two clicks, so a payment is not saved by accident.
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn_primary";
+    let confirming = false;
+    const setConfirming = (value: boolean): void => {
+        confirming = value;
+        button.textContent = value ? "Confirm" : "Receive";
+    };
+
     // With a discount the rest must be paid in full, so the amount is filled in and locked.
     const update = (): void => {
         const allowed = order.discount_methods.includes(method.value);
-        discount.disabled = !allowed;
-        discountType.disabled = !allowed;
+        discountBox.classList.toggle("unavailable", !allowed);
         if (!allowed) discount.value = "";
 
         const off = discountValue();
@@ -66,46 +95,64 @@ function row(order: PendingOrder): HTMLTableRowElement {
         amount.readOnly = off.gt(0);
         if (off.gt(0)) amount.value = Decimal.max(owed.minus(off), 0).toFixed(2);
         else if (wasLocked) amount.value = owed.toFixed(2);
+
+        setConfirming(false); // anything changed must be confirmed again
+        button.disabled = !(Number(amount.value) > 0);
     };
     method.addEventListener("change", update);
     discountType.addEventListener("change", update);
-    discount.addEventListener("input", () => {
-        inputFilter(discount);
-        update();
-    });
+    for (const input of [amount, discount]) {
+        input.addEventListener("input", () => {
+            inputFilter(input);
+            update();
+        });
+    }
     update();
 
-    // Two clicks, so a payment is not saved by accident.
-    const button = document.createElement("button");
-    button.className = "btn btn_primary";
-    button.textContent = "Receive";
     button.addEventListener("click", async () => {
-        if (button.textContent === "Receive") {
-            button.textContent = "Confirm";
+        if (!confirming) {
+            setConfirming(true);
             return;
         }
         button.disabled = true;
+        pageMessage.hidden = true;
         try {
             await invoke("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value, discount: discountValue().toFixed(2) });
         } catch (err) {
-            alert(err);
+            showError(err);
         }
+        shown = ""; // always redraw after a payment attempt
         await load();
     });
-    tr.insertCell().append(button);
-    return tr;
+
+    return box("pending_row", who, balance, amount, method, discountBox, button);
+}
+
+function showError(err: unknown): void {
+    pageMessage.textContent = String(err);
+    pageMessage.hidden = false;
 }
 
 async function load(): Promise<void> {
     try {
         const orders = await invoke<PendingOrder[]>("list_pending_orders");
+        const data = JSON.stringify(orders);
+        if (data === shown) return;
+        shown = data;
         rows.replaceChildren(...orders.map(row));
+        empty.hidden = orders.length > 0;
+        count.hidden = orders.length === 0;
+        count.textContent = String(orders.length);
     } catch (err) {
-        alert(err);
+        showError(err);
     }
 }
 
 await requireUser();
-mustGet<HTMLButtonElement>("#refresh").addEventListener("click", load);
+mustGet<HTMLButtonElement>("#refresh").addEventListener("click", () => {
+    pageMessage.hidden = true;
+    shown = "";
+    void load();
+});
 window.addEventListener("focus", load);
 await load();

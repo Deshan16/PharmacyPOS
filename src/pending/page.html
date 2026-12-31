@@ -6,20 +6,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pending payments</title>
     <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="style.css">
     <script type="module" src="script.ts"></script>
 </head>
 
 <body>
     <div class="top_bar">
-        <div class="title"><span>Pending payments</span></div>
+        <div class="title"><span>Pending payments</span><span class="count_badge" id="count" hidden></span></div>
         <button id="refresh" aria-label="Refresh">↻</button>
     </div>
-    <table>
-        <thead>
-            <tr><th>Bill</th><th>Date</th><th>Customer</th><th>Mobile</th><th>Total</th><th>Paid</th><th>Owed</th><th>Receiving</th><th>Paid by</th><th>Discount</th><th></th></tr>
-        </thead>
-        <tbody id="rows"></tbody>
-    </table>
+    <p class="form_msg error pending_error" id="page_msg" role="alert" hidden></p>
+    <main class="list_box">
+        <div class="pending_row pending_head">
+            <span>Bill and customer</span><span class="money">Owed</span><span>Receiving (Rs.)</span>
+            <span>Paid by</span><span>Discount</span><span></span>
+        </div>
+        <div id="rows"></div>
+        <p class="empty" id="empty" hidden>No pending payments. Every bill is paid.</p>
+    </main>
 </body>
 
 </html>

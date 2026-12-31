@@ -1,0 +1,67 @@
+/* pending/style.css : pending payments page only */
+
+.pending_error { margin: 16px 24px 0; }
+.list_box { margin-top: 16px; }
+
+.pending_row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1fr) 196px 108px 140px 160px 100px;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+}
+#rows .pending_row:hover { background: rgba(124,131,255,0.06); }
+#rows .pending_row:last-child { border-bottom: none; }
+
+.pending_head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-block: 11px;
+    background: #151824;
+    border-bottom-color: var(--border-strong);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+}
+
+.who, .money { min-width: 0; }
+.money { text-align: right; font-variant-numeric: tabular-nums; }
+.who_name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.owed { font-size: 16px; font-weight: 700; }
+.sub { color: var(--muted); font-size: 12px; }
+
+/* every control has the same height, border and corners */
+.pending_row input,
+.pending_row select,
+.pending_row .btn {
+    height: 38px;
+    border-radius: 10px;
+    font: inherit;
+}
+.pending_row input,
+.pending_row select {
+    width: 100%;
+    min-width: 0;
+    padding: 0 12px;
+    background-color: rgba(5,6,10,0.55);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    outline: none;
+}
+.pending_row input { text-align: right; font-variant-numeric: tabular-nums; }
+.pending_row input:focus, .pending_row select:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.pending_row input[readonly] { background-color: var(--accent-soft); color: var(--muted); }
+.pending_row .btn { padding: 0; }
+
+.discount { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 6px; }
+/* hidden, but still holding its place so the columns stay lined up */
+.discount.unavailable { visibility: hidden; }
+
+@media (max-width: 960px) {
+    .pending_head { display: none; }
+    .pending_row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
