@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notifications",
+  "description": "Every window may ask whether notifications are allowed. The reminders themselves are sent from Rust.",
+  "windows": ["*"],
+  "permissions": [
+    "notification:default"
+  ]
+}

@@ -128,7 +128,12 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
 .total_bar .btn { padding: 13px 28px; }
 
 /* ---------- checkout window ---------- */
-.checkout_window { width: min(400px, 92vw); display: flex; flex-direction: column; }
+.checkout_window {
+    width: min(400px, 92vw);
+    max-height: calc(100vh - 32px);   /* never taller than the app window, so the form can scroll */
+    display: flex;
+    flex-direction: column;
+}
 
 .checkout_header {
     display: flex;
@@ -139,9 +144,11 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
     font-weight: 650;
     letter-spacing: -0.01em;
     border-bottom: 1px solid var(--border);
+    flex: none;                       /* header and footer stay put while the form scrolls */
 }
 
-.checkout_body { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+.checkout_body { padding: 22px; display: flex; flex-direction: column; gap: 16px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.checkout_body > * { flex-shrink: 0; }
 
 .summary_row {
     display: flex;
@@ -177,7 +184,7 @@ td.danger { color: var(--critical-edge); font-weight: 700; }
 .discount_row { display: flex; gap: 8px; }
 .discount_row input { flex: 1; min-width: 0; text-align: right; }
 
-.checkout_footer { display: flex; gap: 10px; padding: 16px 22px 22px; border-top: 1px solid var(--border); }
+.checkout_footer { display: flex; gap: 10px; padding: 16px 22px 22px; border-top: 1px solid var(--border); flex: none; }
 .checkout_footer .btn { width: 100%; margin-right: 0; }
 
 .change_row span:last-child {

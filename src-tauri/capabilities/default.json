@@ -3,7 +3,18 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": [
-    "main"
+    "main",
+    "billing",
+    "reorder",
+    "expired",
+    "inventory",
+    "add_stock",
+    "sales",
+    "user",
+    "expense",
+    "receipts",
+    "settings",
+    "pending"
   ],
   "permissions": [
     "core:default",

@@ -48,7 +48,8 @@ fn read_err(e: sqlx::Error) -> AppErrors {
     AppErrors::FailedToGetDataFromDatabase(e.to_string())
 }
 
-/// Completed sales from today and yesterday, with their lines.
+/// Orders that were fully paid today or yesterday, with their lines. An order is listed on the day
+/// of its last payment, so an order handed over earlier and paid today appears under today.
 #[tauri::command]
 pub async fn get_recent_receipts(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<RecentReceipts, AppErrors> {
     require_login(&session)?;
@@ -58,14 +59,16 @@ pub async fn get_recent_receipts(pool: State<'_, MySqlPool>, session: State<'_, 
     let yesterday = today - Days::new(1);
     
     let mut receipts = sqlx::query_as::<_, Receipt>("
-            SELECT o.order_id, o.paid_date AS order_date, o.paid_time AS order_time,
+            SELECT o.order_id, DATE(lp.paid_at) AS order_date, TIME(lp.paid_at) AS order_time,
                 COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS cashier,
                 o.total_amount, o.discount, o.payment_method,
                 o.customer_name, o.customer_mobile
             FROM Orders o
             JOIN Users u ON u.user_id = o.user_id
-            WHERE o.paid_date >= ? AND o.order_status = 'completed'
-            ORDER BY o.order_id DESC;
+            JOIN (SELECT order_id, MAX(TIMESTAMP(paid_date, paid_time)) AS paid_at
+                  FROM Order_Payments GROUP BY order_id) lp ON lp.order_id = o.order_id
+            WHERE DATE(lp.paid_at) >= ? AND o.order_status = 'completed'
+            ORDER BY lp.paid_at DESC, o.order_id DESC;
         ")
         .bind(yesterday)
         .fetch_all(pool.inner())
@@ -82,7 +85,9 @@ pub async fn get_recent_receipts(pool: State<'_, MySqlPool>, session: State<'_, 
             JOIN Batches b ON b.batch_id = d.batch_id
             JOIN Product p ON p.prod_id = b.prod_id
             LEFT JOIN Medicines m ON m.prod_id = p.prod_id
-            WHERE o.paid_date >= ? AND o.order_status = 'completed'
+            JOIN (SELECT order_id, MAX(TIMESTAMP(paid_date, paid_time)) AS paid_at
+                  FROM Order_Payments GROUP BY order_id) lp ON lp.order_id = o.order_id
+            WHERE DATE(lp.paid_at) >= ? AND o.order_status = 'completed'
             ORDER BY d.order_detail_id;
         ")
         .bind(yesterday)
