@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
 import { calculateDiscount, DiscountType } from "../billing/checkout/calc";
+import { saveStoredReceipt, type StoredReceipt } from "../billing/receipt";
 import { formatMoney, inputFilter, mustGet } from "../utilities";
 
 interface PendingOrder {
@@ -117,7 +118,8 @@ function row(order: PendingOrder): HTMLDivElement {
         button.disabled = true;
         pageMessage.hidden = true;
         try {
-            await invoke("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value, discount: discountValue().toFixed(2) });
+            const receipt = await invoke<StoredReceipt | null>("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value, discount: discountValue().toFixed(2) });
+            await issueReceipt(order.order_id, receipt);
         } catch (err) {
             showError(err);
         }
@@ -128,8 +130,24 @@ function row(order: PendingOrder): HTMLDivElement {
     return box("pending_row", who, balance, amount, method, discountBox, button);
 }
 
+/** Writes the receipt for a payment that is already saved; each payment keeps its own file. */
+async function issueReceipt(orderId: number, receipt: StoredReceipt | null): Promise<void> {
+    try {
+        if (!receipt) throw new Error("the order could not be read back");
+        const path = await saveStoredReceipt(receipt, `-payment-${receipt.payments.length}`);
+        showMessage(`Payment saved. Receipt saved to Documents/${path}`, false);
+    } catch (err) {
+        showError(`The payment for order #${orderId} was saved, so do not take it again. Its receipt could not be written: ${err}`);
+    }
+}
+
 function showError(err: unknown): void {
-    pageMessage.textContent = String(err);
+    showMessage(String(err), true);
+}
+
+function showMessage(text: string, isError: boolean): void {
+    pageMessage.classList.toggle("error", isError);
+    pageMessage.textContent = text;
     pageMessage.hidden = false;
 }
 

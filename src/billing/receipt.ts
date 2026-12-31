@@ -15,7 +15,7 @@
 import jsPDF from "jspdf";
 import Decimal from "decimal.js";
 import { BaseDirectory, mkdir, writeFile } from "@tauri-apps/plugin-fs";
-import { Order, OrderInfo } from "./cart";
+import { Order, OrderInfo, OrderItem } from "./cart";
 import { SHOP } from "./shop";
 
 /** Standard 80mm thermal receipt paper width in millimeters. */
@@ -37,7 +37,7 @@ const COL_QTY = COL_UP - 22;
 const LOGO_MAX_W = 36;
 const LOGO_MAX_H = 32;
 
-/** What a receipt needs from an order. The amount handed over is not part of it. */
+/** What a receipt needs from an order. The money received comes with `OrderInfo`. */
 export type ReceiptOrder = Omit<Order, "amount_paid">;
 
 export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", card: "Card", qr: "QR Payment", pending: "Part paid / pay later", online: "Online Payment" };
@@ -113,7 +113,7 @@ export const num = (value: Decimal): string => {
     const [whole, cents] = value.toFixed(2).split(".");
     return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${cents}`;
 };
-const rs = (value: Decimal): string => `Rs. ${num(value)}`;
+const rs = (value: Decimal): string => `Rs ${num(value)}`;
 
 /** "2026-12-10" -> "10-12-2026" */
 export const dayMonthYear = (isoDate: string): string => isoDate.split("-").reverse().join("-");
@@ -122,16 +122,82 @@ export const dayMonthYear = (isoDate: string): string => isoDate.split("-").reve
 export const quantityText = (value: Decimal): string =>
     value.decimalPlaces() > 2 ? value.toDecimalPlaces(4).toFixed() : value.toFixed(2);
 
+/** An order's receipt as the backend returns it. */
+export interface StoredReceipt extends OrderInfo {
+    total_amount: string;
+    discount: string;
+    payment_method: string;
+    customer_name: string | null;
+    customer_mobile: string | null;
+    items: Omit<OrderItem, "batch_id">[];
+}
+
+/** Writes the PDF for an order that is already saved. */
+export async function saveStoredReceipt(receipt: StoredReceipt, suffix = ""): Promise<string> {
+    const order: ReceiptOrder = {
+        ...receipt,
+        status: "completed",
+        items: receipt.items.map((item) => ({ ...item, batch_id: 0 })),
+    };
+    return saveReceipt(await makeReceipts(receipt, order), receipt.order_id, suffix);
+}
+
+/** The receipt's heading. A pay later order also says how far it has been paid. */
+export function receiptTitle(orderInfo: OrderInfo, order: ReceiptOrder): { title: string, status?: string } {
+    // At checkout the status says it; a saved order keeps "pending" as its payment method.
+    if (order.status !== "pending" && order.payment_method !== "pending") return { title: "Invoice" };
+    
+    const paid = orderInfo.payments.reduce((sum, p) => sum.plus(p.amount), new Decimal(0));
+    const payable = new Decimal(order.total_amount).minus(order.discount);
+    const status = paid.gte(payable) ? "PAID IN FULL" : paid.gt(0) ? "PART PAID" : "NOT PAID";
+    return { title: "PAY LATER INVOICE", status };
+}
+
+export interface TotalLine {
+    label: string;
+    value: string;
+    bold?: boolean;
+}
+
+/**
+ * The bottom of the receipt: subtotal, discount, total, each payment, total paid, then the
+ * cash given and change (or the balance still due). Used by the PDF and the Receipts screen.
+ */
+export function totalLines(orderInfo: OrderInfo, order: ReceiptOrder): TotalLine[] {
+    const subtotal = new Decimal(order.total_amount);
+    const discount = new Decimal(order.discount);
+    const payable = subtotal.minus(discount);
+    
+    const lines: TotalLine[] = [{ label: "Subtotal:", value: rs(subtotal), bold: true }];
+    if (discount.gt(0)) {
+        const percent = subtotal.gt(0) ? discount.div(subtotal).times(100).toFixed(2) : "0.00";
+        lines.push({ label: `Discount (${percent}%)`, value: `(-) ${rs(discount)}` });
+    }
+    lines.push({ label: "Total:", value: rs(payable), bold: true });
+    
+    let paid = new Decimal(0);
+    for (const payment of orderInfo.payments) {
+        paid = paid.plus(payment.amount);
+        const method = PAYMENT_LABEL[payment.payment_method] ?? payment.payment_method;
+        lines.push({ label: `${method} (${dayMonthYear(payment.paid_date)})`, value: rs(new Decimal(payment.amount)) });
+    }
+    lines.push({ label: "Total paid", value: rs(paid) });
+    
+    const given = orderInfo.amount_paid === null ? null : new Decimal(orderInfo.amount_paid);
+    if (given?.gt(paid)) {
+        lines.push({ label: "Cash given", value: rs(given) });
+        lines.push({ label: "Change", value: rs(given.minus(paid)) });
+    }
+    if (payable.gt(paid)) lines.push({ label: "Balance due", value: rs(payable.minus(paid)), bold: true });
+    return lines;
+}
+
 /**
  * Draws the whole receipt onto `doc`, starting at the top.
  *
  * @returns The y position (mm) just below the last line, so the caller can size the page.
  */
 export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: ReceiptOrder, logo: Logo | null): number {
-    const subtotal = new Decimal(order.total_amount);
-    const discount = new Decimal(order.discount);
-    const payable = subtotal.minus(discount);
-    
     let y = M + 2;
     
     const font = (size: number, bold = false) => {
@@ -184,7 +250,9 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: ReceiptOrde
     centered(SHOP.phone);
     if (SHOP.website) centered(SHOP.website);
     y += 1;
-    centered("Invoice", 10, true);
+    const { title, status } = receiptTitle(orderInfo, order);
+    centered(title, 10, true);
+    if (status) centered(`** ${status} **`, FONT, true);
     rule();
     
     // --- Invoice details ---
@@ -222,14 +290,7 @@ export function drawReceipt(doc: jsPDF, orderInfo: OrderInfo, order: ReceiptOrde
     rule();
     
     // --- Totals ---
-    field("Subtotal:", rs(subtotal));
-    if (discount.gt(0)) {
-        const percent = subtotal.gt(0) ? discount.div(subtotal).times(100).toFixed(2) : "0.00";
-        field(`Discount (${percent}%):`, `(-) ${rs(discount)}`);
-    }
-    field("Total:", rs(payable), true);
-    
-    field("Payment:", PAYMENT_LABEL[order.payment_method] ?? order.payment_method);
+    for (const line of totalLines(orderInfo, order)) field(line.label, line.value, line.bold);
     rule();
     
     centered(SHOP.footer, FONT, true);

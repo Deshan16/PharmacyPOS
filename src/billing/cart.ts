@@ -22,7 +22,7 @@ export interface Order {
 	/** Decimal string representation of the applied discount. */
 	discount: string;
 	payment_method: string;
-	/** Money handed over. The backend checks that cash covers the bill; it is not stored. */
+	/** Money handed over. The backend checks that cash covers the bill; it is saved for the receipt. */
 	amount_paid: string;
 	status: string;
 	/** Typed in the checkout window; `null` when left blank (receipt prints "Walk-In Customer"). */
@@ -36,7 +36,17 @@ export interface Order {
 /**
  * Receipt metadata returned by the Rust `add_order` command after database commit.
  */
+export interface PaymentLine {
+	amount: string;
+	payment_method: string;
+	/** `YYYY-MM-DD` */
+	paid_date: string;
+}
+
 export interface OrderInfo {
+	/** Money handed over; `null` for sales made before it was saved. */
+	amount_paid: string | null;
+	payments: PaymentLine[];
 	order_id: number;
 	/** Server-recorded date formatted as `YYYY-MM-DD`. */
 	order_date: string;

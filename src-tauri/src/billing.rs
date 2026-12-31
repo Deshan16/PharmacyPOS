@@ -13,7 +13,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::{
     error::AppErrors,
-    session::{Session, current_user, require_login}
+    receipts::{Receipt, load_receipt}, session::{Session, current_user, require_login}
 };
 use sqlx::MySqlPool;
 use tauri::State;
@@ -81,7 +81,7 @@ pub struct Order {
     pub status: String,
     #[serde(with = "rust_decimal::serde::str")]
     pub discount: Decimal,
-    /// Money handed over. Only checked for cash (it must cover the bill); never stored.
+    /// Money handed over. For cash it must cover the bill; it is saved for the receipt.
     #[serde(with = "rust_decimal::serde::str")]
     pub amount_paid: Decimal,
     /// Optional. Blank text is stored as `NULL`.
@@ -103,7 +103,23 @@ pub struct OrderInfo {
     /// Local server time formatted as `HH:MM:SS`.
     pub order_time: String,
     /// Full name (or username if none is saved) of the signed-in user who made the sale. Printed on the receipt.
-    pub cashier: String
+    pub cashier: String,
+    /// Money handed over, for the receipt's change line.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub amount_paid: Option<Decimal>,
+    /// Money received on the order, one entry per payment.
+    pub payments: Vec<PaymentLine>
+}
+
+/// One payment as printed on a receipt.
+#[derive(sqlx::FromRow, serde::Serialize)]
+pub struct PaymentLine {
+    #[serde(skip)]
+    pub order_id: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    pub payment_method: String,
+    pub paid_date: NaiveDate
 }
 
 /// An order that is not paid in full yet.
@@ -402,8 +418,8 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     // 2. Order header.
     let res1 = sqlx::query("
             INSERT INTO Orders (order_date, order_time, total_amount, payment_method, order_status, discount,
-                                customer_name, customer_mobile, user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                customer_name, customer_mobile, user_id, amount_paid)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         ")
         .bind(now.date_naive())
         .bind(now.time())
@@ -414,6 +430,7 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         .bind(&customer_name)
         .bind(&customer_mobile)
         .bind(user.user_id)
+        .bind(paid_now)          // cash handed over, change included
         .execute(&mut *tx)
         .await
         .map_err(update_err)?;
@@ -473,7 +490,18 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
         order_id,
         order_date: now.format("%Y-%m-%d").to_string(),
         order_time: now.format("%H:%M:%S").to_string(),
-        cashier: user.display_name().to_string()
+        cashier: user.display_name().to_string(),
+        amount_paid: Some(paid_now),
+        payments: if first_payment > Decimal::ZERO {
+            vec![PaymentLine {
+                order_id: order_id as i64,
+                amount: first_payment,
+                payment_method: order.payment_method.clone(),
+                paid_date: now.date_naive()
+            }]
+        } else {
+            Vec::new()
+        }
     })
 }
 
@@ -529,9 +557,10 @@ pub async fn list_pending_orders(pool: State<'_, MySqlPool>, session: State<'_, 
 /// Takes a payment on a pending order. The money counts in today's sales. The order's status
 /// then follows its payments ([`settle_order`]): it becomes `completed` when they add up to the bill.
 /// A `discount` is accepted only from the payment that settles the bill (see [`can_add_discount`]).
+/// Returns the customer's receipt, or `None` if it could not be read after saving.
 #[tauri::command]
 pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Session>, order_id: u64,
-                               amount: String, payment_method: String, discount: Option<String>) -> Result<(), AppErrors> {
+                               amount: String, payment_method: String, discount: Option<String>) -> Result<Option<Receipt>, AppErrors> {
     let user = current_user(&session)?;
     
     check_payment_method(&payment_method)?;
@@ -612,9 +641,21 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     }
     
     insert_payment(&mut tx, order_id, amount, &payment_method, now.date_naive(), now.time(), user.user_id).await?;
+    // No change is given here (the amount cannot exceed what is owed). An old NULL stays NULL.
+    sqlx::query("UPDATE Orders SET amount_paid = amount_paid + ? WHERE order_id = ?;")
+        .bind(amount)
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(update_err)?;
     settle_order(&mut tx, order_id).await?;
     
-    tx.commit().await.map_err(update_err)
+    tx.commit().await.map_err(update_err)?;
+    
+    // The money is saved by now, so a failure here must not be reported as a failed payment.
+    let receipt = load_receipt(pool.inner(), order_id).await.ok();
+    // This receipt is for the payment just taken, so it names whoever took it.
+    Ok(receipt.map(|r| Receipt { cashier: user.display_name().to_string(), ..r }))
 }
 
 fn can_add_discount(method: &str, total: Decimal, discount: Decimal, payment_count: i64, paid_methods: Option<&str>) -> bool {

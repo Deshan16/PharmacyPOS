@@ -3,19 +3,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
-import type { OrderInfo, OrderItem } from "../billing/cart";
-import { dayMonthYear, logoUrl, makeReceipts, num, PAYMENT_LABEL, quantityText, type ReceiptOrder, saveReceipt } from "../billing/receipt";
+import { dayMonthYear, logoUrl, num, quantityText, receiptTitle, saveStoredReceipt, type StoredReceipt, totalLines } from "../billing/receipt";
 import { SHOP } from "../billing/shop";
 import { formatMoney, mustGet } from "../utilities";
 
-interface Receipt extends OrderInfo {
-    total_amount: string;
-    discount: string;
-    payment_method: string;
-    customer_name: string | null;
-    customer_mobile: string | null;
-    items: Omit<OrderItem, "batch_id">[];
-}
+type Receipt = StoredReceipt;
 
 const list = mustGet<HTMLDivElement>("#receipt_list");
 const search = mustGet<HTMLInputElement>("#search_text");
@@ -91,8 +83,6 @@ function renderPaper(): void {
         line.append(...cells.map((cell) => el("span", cell)));
         paper.append(line);
     };
-    const rs = (value: Decimal) => `Rs. ${num(value)}`;
-    
     if (logoUrl) {
         const logo = document.createElement("img");
         logo.src = logoUrl;
@@ -101,7 +91,9 @@ function renderPaper(): void {
     }
     if (!logoUrl || SHOP.nameWithLogo) add(SHOP.name, "center big");
     [SHOP.address, SHOP.phone, SHOP.website].filter(Boolean).forEach((text) => add(text));
-    add("Invoice", "center big");
+    const { title, status: paidStatus } = receiptTitle(r, { ...r, status: "completed", items: [] });
+    add(title, "center big");
+    if (paidStatus) add(`** ${paidStatus} **`, "center strong");
     rule();
     field("Invoice No.", String(r.order_id));
     field("Date", `${dayMonthYear(r.order_date)} ${r.order_time.slice(0, 5)}`);
@@ -119,16 +111,9 @@ function renderPaper(): void {
     });
     rule();
     
-    const subtotal = new Decimal(r.total_amount);
-    const discount = new Decimal(r.discount);
-    field("Subtotal:", rs(subtotal));
-    if (discount.gt(0)) {
-        const percent = subtotal.gt(0) ? discount.div(subtotal).times(100).toFixed(2) : "0.00";
-        field(`Discount (${percent}%):`, `(-) ${rs(discount)}`);
+    for (const line of totalLines(r, { ...r, status: "completed", items: [] })) {
+        field(line.label, line.value, line.bold ? "strong" : "");
     }
-    field("Total:", rs(payable(r)), "strong");
-    
-    field("Payment:", PAYMENT_LABEL[r.payment_method] ?? r.payment_method);
     rule();
     add(SHOP.footer, "center strong");
 }
@@ -140,12 +125,7 @@ async function printSelected(): Promise<void> {
     
     printButton.disabled = true;
     try {
-        const order: ReceiptOrder = {
-            ...r,
-            status: "completed",
-            items: r.items.map((item) => ({ ...item, batch_id: 0 })),
-        };
-        const path = await saveReceipt(await makeReceipts(r, order), r.order_id);
+        const path = await saveStoredReceipt(r);
         status.textContent = `Saved to Documents/${path}`;
     } catch (err) {
         status.textContent = "";
