@@ -119,13 +119,15 @@ pub struct PendingOrder {
     /// Money received so far.
     #[serde(with = "rust_decimal::serde::str")]
     pub paid: Decimal,
-    /// The next three are only used to work out `discount_methods`.
+    /// The next four are only used to work out `discount_methods`.
     #[serde(skip)]
     pub total_amount: Decimal,
     #[serde(skip)]
     pub discount: Decimal,
     #[serde(skip)]
     pub paid_methods: Option<String>,
+    #[serde(skip)]
+    pub payment_count: i64,
     /// Payment methods that may still add a discount when they settle this bill.
     #[sqlx(skip)]
     pub discount_methods: Vec<&'static str>
@@ -505,7 +507,8 @@ pub async fn list_pending_orders(pool: State<'_, MySqlPool>, session: State<'_, 
                 COALESCE((SELECT SUM(p.amount) FROM Order_Payments p WHERE p.order_id = o.order_id), 0) AS paid,
                 o.total_amount, o.discount,
                 (SELECT CAST(GROUP_CONCAT(DISTINCT p.payment_method) AS CHAR) FROM Order_Payments p
-                    WHERE p.order_id = o.order_id) AS paid_methods
+                    WHERE p.order_id = o.order_id) AS paid_methods,
+                (SELECT COUNT(*) FROM Order_Payments p WHERE p.order_id = o.order_id) AS payment_count
             FROM Orders o
             WHERE o.order_status = 'pending'
             ORDER BY o.order_id;
@@ -516,7 +519,8 @@ pub async fn list_pending_orders(pool: State<'_, MySqlPool>, session: State<'_, 
 
     for order in &mut orders {
         order.discount_methods = PAYMENT_METHODS.into_iter()
-            .filter(|method| can_add_discount(method, order.total_amount, order.discount, order.paid_methods.as_deref()))
+            .filter(|method| can_add_discount(method, order.total_amount, order.discount,
+                order.payment_count, order.paid_methods.as_deref()))
             .collect();
     }
     Ok(orders)
@@ -579,14 +583,14 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     
     let mut owed = payable - paid;
     if new_discount > Decimal::ZERO {
-        let paid_methods: Option<String> = sqlx::query_scalar(
-                "SELECT CAST(GROUP_CONCAT(DISTINCT payment_method) AS CHAR) FROM Order_Payments WHERE order_id = ?;")
+        let (payment_count, paid_methods): (i64, Option<String>) = sqlx::query_as(
+                "SELECT COUNT(*), CAST(GROUP_CONCAT(DISTINCT payment_method) AS CHAR) FROM Order_Payments WHERE order_id = ?;")
             .bind(order_id)
             .fetch_one(&mut *tx)
             .await
             .map_err(update_err)?;
-        if !can_add_discount(&payment_method, total, discount, paid_methods.as_deref()) {
-            return Err(AppErrors::InvalidInput("This bill cannot be discounted with this payment method.".to_string()));
+        if !can_add_discount(&payment_method, total, discount, payment_count, paid_methods.as_deref()) {
+            return Err(AppErrors::InvalidInput("This bill cannot be discounted.".to_string()));
         }
         if new_discount >= owed {
             return Err(AppErrors::InvalidInput("The discount must be less than the amount owed.".to_string()));
@@ -613,9 +617,11 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     tx.commit().await.map_err(update_err)
 }
 
-fn can_add_discount(method: &str, total: Decimal, discount: Decimal, paid_methods: Option<&str>) -> bool {
+fn can_add_discount(method: &str, total: Decimal, discount: Decimal, payment_count: i64, paid_methods: Option<&str>) -> bool {
+    // A customer who has already paid in two or more parts is paying in installments.
     // One discount per bill, and every payment on it (earlier ones too) must allow a discount.
-    discount.is_zero()
+    payment_count <= 1
+        && discount.is_zero()
         && discount_allowed(method, total)
         && paid_methods.map_or(true, |list| list.split(',').all(|earlier| discount_allowed(earlier, total)))
 }
@@ -658,11 +664,13 @@ mod tests {
     #[test]
     fn a_card_part_payment_blocks_a_later_discount() {
         let total = money(2_500_00);
-        assert!(can_add_discount("cash", total, Decimal::ZERO, None));
-        assert!(can_add_discount("cash", total, Decimal::ZERO, Some("cash,online")));
-        assert!(!can_add_discount("cash", total, Decimal::ZERO, Some("cash,card")));
-        assert!(!can_add_discount("card", total, Decimal::ZERO, None));
-        assert!(!can_add_discount("cash", total, money(100_00), None));
+        assert!(can_add_discount("cash", total, Decimal::ZERO, 0, None));
+        assert!(can_add_discount("cash", total, Decimal::ZERO, 1, Some("cash")));
+        assert!(!can_add_discount("cash", total, Decimal::ZERO, 1, Some("card")));
+        assert!(!can_add_discount("card", total, Decimal::ZERO, 0, None));
+        assert!(!can_add_discount("cash", total, money(100_00), 0, None));
+        // Two payments already made: installments, so no discount.
+        assert!(!can_add_discount("cash", total, Decimal::ZERO, 2, Some("cash")));
     }
 
     #[test]
