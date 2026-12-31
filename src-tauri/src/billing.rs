@@ -118,7 +118,17 @@ pub struct PendingOrder {
     pub payable: Decimal,
     /// Money received so far.
     #[serde(with = "rust_decimal::serde::str")]
-    pub paid: Decimal
+    pub paid: Decimal,
+    /// The next three are only used to work out `discount_methods`.
+    #[serde(skip)]
+    pub total_amount: Decimal,
+    #[serde(skip)]
+    pub discount: Decimal,
+    #[serde(skip)]
+    pub paid_methods: Option<String>,
+    /// Payment methods that may still add a discount when they settle this bill.
+    #[sqlx(skip)]
+    pub discount_methods: Vec<&'static str>
 }
 
 const MAX_CUSTOMER_NAME: usize = 100;
@@ -312,6 +322,10 @@ pub async fn add_order(pool: State<'_, MySqlPool>, session: State<'_, Session>, 
     if !pending && order.status != COMPLETED {
         return Err(AppErrors::InvalidInput("Unknown order status.".to_string()));
     }
+    // A pay later bill gets its discount when it is settled, once the payment method is known.
+    if pending && !order.discount.is_zero() {
+        return Err(AppErrors::InvalidInput("A pay later bill cannot have a discount yet. Add it when the bill is paid.".to_string()));
+    }
     if pending && customer_name.is_none() {
         return Err(AppErrors::InvalidInput("Enter the customer name for an order that is not paid in full.".to_string()));
     }
@@ -485,24 +499,35 @@ async fn insert_payment(tx: &mut sqlx::Transaction<'_, sqlx::MySql>, order_id: u
 pub async fn list_pending_orders(pool: State<'_, MySqlPool>, session: State<'_, Session>) -> Result<Vec<PendingOrder>, AppErrors> {
     require_login(&session)?;
     
-    sqlx::query_as::<_, PendingOrder>("
+    let mut orders = sqlx::query_as::<_, PendingOrder>("
             SELECT o.order_id, o.order_date, o.customer_name, o.customer_mobile,
                 o.total_amount - o.discount AS payable,
-                COALESCE((SELECT SUM(p.amount) FROM Order_Payments p WHERE p.order_id = o.order_id), 0) AS paid
+                COALESCE((SELECT SUM(p.amount) FROM Order_Payments p WHERE p.order_id = o.order_id), 0) AS paid,
+                o.total_amount, o.discount,
+                (SELECT CAST(GROUP_CONCAT(DISTINCT p.payment_method) AS CHAR) FROM Order_Payments p
+                    WHERE p.order_id = o.order_id) AS paid_methods
             FROM Orders o
             WHERE o.order_status = 'pending'
             ORDER BY o.order_id;
         ")
         .fetch_all(pool.inner())
         .await
-        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))
+        .map_err(|e| AppErrors::FailedToGetDataFromDatabase(e.to_string()))?;
+
+    for order in &mut orders {
+        order.discount_methods = PAYMENT_METHODS.into_iter()
+            .filter(|method| can_add_discount(method, order.total_amount, order.discount, order.paid_methods.as_deref()))
+            .collect();
+    }
+    Ok(orders)
 }
 
 /// Takes a payment on a pending order. The money counts in today's sales. The order's status
 /// then follows its payments ([`settle_order`]): it becomes `completed` when they add up to the bill.
+/// A `discount` is accepted only from the payment that settles the bill (see [`can_add_discount`]).
 #[tauri::command]
 pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Session>, order_id: u64,
-                               amount: String, payment_method: String) -> Result<(), AppErrors> {
+                               amount: String, payment_method: String, discount: Option<String>) -> Result<(), AppErrors> {
     let user = current_user(&session)?;
     
     check_payment_method(&payment_method)?;
@@ -511,6 +536,15 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     let amount = amount.round_dp(2);
     if amount <= Decimal::ZERO {
         return Err(AppErrors::InvalidInput("Enter the amount received.".to_string()));
+    }
+    let new_discount: Decimal = match discount.as_deref().map(str::trim) {
+        None | Some("") => Decimal::ZERO,
+        Some(text) => text.parse::<Decimal>()
+            .map_err(|_| AppErrors::InvalidInput("Enter a valid discount.".to_string()))?
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+    };
+    if new_discount.is_sign_negative() && !new_discount.is_zero() {
+        return Err(AppErrors::InvalidInput("Enter a valid discount.".to_string()));
     }
     let now = chrono::Local::now();
     
@@ -543,7 +577,32 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
         .await
         .map_err(update_err)?;
     
-    let owed = payable - paid;
+    let mut owed = payable - paid;
+    if new_discount > Decimal::ZERO {
+        let paid_methods: Option<String> = sqlx::query_scalar(
+                "SELECT CAST(GROUP_CONCAT(DISTINCT payment_method) AS CHAR) FROM Order_Payments WHERE order_id = ?;")
+            .bind(order_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(update_err)?;
+        if !can_add_discount(&payment_method, total, discount, paid_methods.as_deref()) {
+            return Err(AppErrors::InvalidInput("This bill cannot be discounted with this payment method.".to_string()));
+        }
+        if new_discount >= owed {
+            return Err(AppErrors::InvalidInput("The discount must be less than the amount owed.".to_string()));
+        }
+        owed -= new_discount;
+        if amount != owed {
+            return Err(AppErrors::InvalidInput(format!("With this discount the customer must pay {owed} in full.")));
+        }
+        // Saved in the same transaction as the payment, so neither can happen alone.
+        sqlx::query("UPDATE Orders SET discount = ? WHERE order_id = ?;")
+            .bind(new_discount)
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(update_err)?;
+    }
     if amount > owed {
         return Err(AppErrors::InvalidInput(format!("The customer only owes {owed}.")));
     }
@@ -552,6 +611,13 @@ pub async fn add_order_payment(pool: State<'_, MySqlPool>, session: State<'_, Se
     settle_order(&mut tx, order_id).await?;
     
     tx.commit().await.map_err(update_err)
+}
+
+fn can_add_discount(method: &str, total: Decimal, discount: Decimal, paid_methods: Option<&str>) -> bool {
+    // One discount per bill, and every payment on it (earlier ones too) must allow a discount.
+    discount.is_zero()
+        && discount_allowed(method, total)
+        && paid_methods.map_or(true, |list| list.split(',').all(|earlier| discount_allowed(earlier, total)))
 }
 
 fn discount_allowed(method: &str, total: Decimal) -> bool {
@@ -587,6 +653,16 @@ mod tests {
     fn a_bill_of_nothing_is_completed_with_no_payments() {
         // 100% discount: there is nothing to pay.
         assert_eq!(status_for(Decimal::ZERO, Decimal::ZERO).unwrap(), COMPLETED);
+    }
+
+    #[test]
+    fn a_card_part_payment_blocks_a_later_discount() {
+        let total = money(2_500_00);
+        assert!(can_add_discount("cash", total, Decimal::ZERO, None));
+        assert!(can_add_discount("cash", total, Decimal::ZERO, Some("cash,online")));
+        assert!(!can_add_discount("cash", total, Decimal::ZERO, Some("cash,card")));
+        assert!(!can_add_discount("card", total, Decimal::ZERO, None));
+        assert!(!can_add_discount("cash", total, money(100_00), None));
     }
 
     #[test]

@@ -124,7 +124,8 @@ function renderCheckout(): CheckoutResult {
     customerMobile.classList.toggle("invalid", mobileBad);
     nextCustomerButton.disabled = saving || !result.canComplete || mobileBad;
     const paidInFull = result.paid !== null && result.paid.gte(result.payable);
-    payLaterButton.disabled = saving || mobileBad || customerName.value.trim() === '' || paidInFull || !result.payable.gt(0);
+    // A discount is added when a pay later bill is settled, not now.
+    payLaterButton.disabled = saving || result.discount.gt(0) || mobileBad || customerName.value.trim() === '' || paidInFull || !result.payable.gt(0);
     
     return result;
 }
@@ -156,7 +157,7 @@ async function completeSale(payLater: boolean): Promise<void> {
     const result = renderCheckout();
     
     if (!isMobileValid(customerMobile.value)) return;
-    if (payLater ? customerName.value.trim() === '' : !result.canComplete) return;
+    if (payLater ? customerName.value.trim() === '' || result.discount.gt(0) : !result.canComplete) return;
     
     saving = true;
     nextCustomerButton.disabled = true;

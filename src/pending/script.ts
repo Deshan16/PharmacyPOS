@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import Decimal from "decimal.js";
 import { requireUser } from "../auth";
+import { calculateDiscount, DiscountType } from "../billing/checkout/calc";
 import { formatMoney, inputFilter, mustGet } from "../utilities";
 
 interface PendingOrder {
@@ -12,6 +13,8 @@ interface PendingOrder {
     customer_mobile: string | null;
     payable: string;
     paid: string;
+    /** Payment methods that may add a discount when they settle the bill. */
+    discount_methods: string[];
 }
 
 const rows = mustGet<HTMLTableSectionElement>("#rows");
@@ -38,6 +41,40 @@ function row(order: PendingOrder): HTMLTableRowElement {
     method.add(new Option("Online Payment", "online"));
     tr.insertCell().append(method);
 
+    const discountType = document.createElement("select");
+    discountType.add(new Option("Rs.", "amount"));
+    discountType.add(new Option("%", "percent"));
+    const discount = document.createElement("input");
+    discount.type = "text";
+    discount.placeholder = "0.00";
+    tr.insertCell().append(discountType, discount);
+
+    // In rupees. A percentage is of the whole bill (as at checkout), not of what is still owed.
+    // Only a bill with no discount yet can get one, so `payable` is the whole bill here.
+    const discountValue = (): Decimal =>
+        calculateDiscount(new Decimal(order.payable), discountType.value as DiscountType, discount.value);
+
+    // With a discount the rest must be paid in full, so the amount is filled in and locked.
+    const update = (): void => {
+        const allowed = order.discount_methods.includes(method.value);
+        discount.disabled = !allowed;
+        discountType.disabled = !allowed;
+        if (!allowed) discount.value = "";
+
+        const off = discountValue();
+        const wasLocked = amount.readOnly;
+        amount.readOnly = off.gt(0);
+        if (off.gt(0)) amount.value = Decimal.max(owed.minus(off), 0).toFixed(2);
+        else if (wasLocked) amount.value = owed.toFixed(2);
+    };
+    method.addEventListener("change", update);
+    discountType.addEventListener("change", update);
+    discount.addEventListener("input", () => {
+        inputFilter(discount);
+        update();
+    });
+    update();
+
     // Two clicks, so a payment is not saved by accident.
     const button = document.createElement("button");
     button.className = "btn btn_primary";
@@ -49,7 +86,7 @@ function row(order: PendingOrder): HTMLTableRowElement {
         }
         button.disabled = true;
         try {
-            await invoke("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value });
+            await invoke("add_order_payment", { orderId: order.order_id, amount: amount.value, paymentMethod: method.value, discount: discountValue().toFixed(2) });
         } catch (err) {
             alert(err);
         }
